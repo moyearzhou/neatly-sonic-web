@@ -29,7 +29,7 @@ import {
 } from 'echarts/components';
 import {LineChart} from 'echarts/charts';
 import {CanvasRenderer} from 'echarts/renderers';
-import {nextTick} from 'vue';
+import {nextTick, onBeforeUnmount} from 'vue';
 
 echarts.use([
   DataZoomComponent,
@@ -53,6 +53,8 @@ const props = defineProps({
   procCpu: Array,
   procMem: Array,
   procFps: Array,
+  fpsUnavailable: Boolean,
+  networkRate: Boolean,
   procThread: Array,
 });
 
@@ -125,6 +127,7 @@ const printSingleCpu = () => {
     yAxis: [{name: `${$t('perf.singleCpu')}(%)`, min: 0}],
     series: sysCpuData.SingleCpuData,
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     signZoomEnd = event.end
     signZoomStart = event.start
@@ -241,6 +244,7 @@ const printCpu = () => {
     yAxis: [{name: `${$t('perf.totalCpu')}(%)`, min: 0}],
     series: sysCpuData.seriesData,
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     sysCpuData.zoomEnd = event.end
     sysCpuData.zoomStart = event.start
@@ -264,7 +268,7 @@ const pushSysMemData = (obj) => {
   sysMemData.xAxisData.push(getTimeStr(obj.timeStamp))
   sysMemData.memBuffersData.push(obj.memBuffers)
   sysMemData.memCached.push(obj.memCached)
-  sysMemData.memCached.push(obj.memFree)
+  sysMemData.memFree.push(obj.memFree)
   sysMemData.memTotal.push(obj.memTotal)
   sysMemData.swapFree.push(obj.swapFree)
   sysMemData.swapTotal.push(obj.swapTotal)
@@ -379,6 +383,7 @@ const printMem = () => {
       },
     ],
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     sysMemData.zoomEnd = event.end
     sysMemData.zoomStart = event.start
@@ -450,6 +455,7 @@ const printProcFps = () => {
       },
     ],
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     procFPSData.zoomEnd = event.end
     procFPSData.zoomStart = event.start
@@ -464,7 +470,6 @@ let procThreadData = {
   zoomEnd:100,
 }
 const pushProcThreadData = (obj) => {
-  console.log(obj)
   procThreadData.xAxisData.push(getTimeStr(obj.timeStamp))
   procThreadData.seriesData.push(obj.threadCount)
 }
@@ -524,6 +529,7 @@ const printProcThread = () => {
       },
     ],
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     procThreadData.zoomEnd = event.end
     procThreadData.zoomStart = event.start
@@ -629,9 +635,10 @@ const printNetwork = () => {
         xAxisIndex: [0, 1],
       },
     ],
-    yAxis: [{name: `${$t('perf.network')}(b)`, min: 0}],
+    yAxis: [{name: `${$t('perf.network')}(${props.networkRate ? 'B/s' : 'b'})`, min: 0}],
     series: sysNetworkData.seriesData,
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     sysNetworkData.zoomEnd = event.end
     sysNetworkData.zoomStart = event.start
@@ -707,6 +714,7 @@ const printPerfCpu = () => {
       },
     ],
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     procCpuData.zoomEnd = event.end
     procCpuData.zoomStart = event.start
@@ -804,6 +812,7 @@ const printPerfMem = () => {
       },
     ],
   };
+  chart.off('dataZoom');
   chart.on('dataZoom', (event) => {
     procMemData.zoomEnd = event.end
     procMemData.zoomStart = event.start
@@ -870,6 +879,12 @@ defineExpose({
   printProcThread,
   clearPerf,
 });
+onBeforeUnmount(() => {
+ for(const suffix of ['sysSingleCpuChart','sysCpuChart','sysMemChart','sysNetworkChart','perfCpuChart','perfMemChart','sysFpsChart','procThreadChart']) {
+  const element=document.getElementById(`${props.rid}-${props.cid}-${props.did}-${suffix}`);
+  if(element)echarts.getInstanceByDom(element)?.dispose();
+ }
+});
 const switchTab = (e) => {
   if (e.index == 1) {
     nextTick(() => {
@@ -878,25 +893,25 @@ const switchTab = (e) => {
               `${props.rid}-${props.cid}-${props.did}-` + `perfMemChart`
           )
       );
-      memChart.resize();
+      memChart?.resize();
       const cpuChart = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `perfCpuChart`
           )
       );
-      cpuChart.resize();
+      cpuChart?.resize();
       const fpsChart = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `sysFpsChart`
           )
       );
-      fpsChart.resize();
+      fpsChart?.resize();
       const threadChart = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `procThreadChart`
           )
       );
-      threadChart.resize();
+      threadChart?.resize();
     });
   } else {
     nextTick(() => {
@@ -905,25 +920,25 @@ const switchTab = (e) => {
               `${props.rid}-${props.cid}-${props.did}-` + `sysMemChart`
           )
       );
-      memChart.resize();
+      memChart?.resize();
       const cpuChart = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `sysSingleCpuChart`
           )
       );
-      cpuChart.resize();
+      cpuChart?.resize();
       const cpuChart2 = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `sysCpuChart`
           )
       );
-      cpuChart2.resize();
+      cpuChart2?.resize();
       const networkChart = echarts.getInstanceByDom(
           document.getElementById(
               `${props.rid}-${props.cid}-${props.did}-` + `sysNetworkChart`
           )
       );
-      networkChart.resize();
+      networkChart?.resize();
     });
   }
 };
@@ -1012,11 +1027,11 @@ const switchTab = (e) => {
           <el-card style="margin-top: 10px">
             <div
                 :id="rid + '-' + cid + '-' + did + '-' + 'sysFpsChart'"
-                v-loading="procFps.length === 0"
+                v-loading="!fpsUnavailable && procFps.length === 0"
                 :element-loading-text="$t('perf.emptyData')"
                 element-loading-spinner="el-icon-box"
                 style="width: 100%; height: 350px"
-            ></div>
+            ><el-empty v-if="fpsUnavailable" :description="$t('harmonyToolsExtra.perfNote')" /></div>
           </el-card>
         </el-col>
         <el-col :span="12">

@@ -114,6 +114,7 @@ onMounted(() => {
       :filters="[
         { text: 'Android', value: 'Android' },
         { text: 'iOS', value: 'iOS' },
+        { text: 'Harmony', value: 'Harmony' },
       ]"
     >
       <template #default="scope">
