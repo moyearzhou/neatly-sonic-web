@@ -27,6 +27,7 @@ import {
 } from 'vue';
 import { useStore } from 'vuex';
 import axios from '@/http/axios';
+import { mapIosPointer } from './IOSPointer.mjs';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import StepList from '@/components/StepList.vue';
@@ -745,7 +746,6 @@ const websocketOnmessage = (message) => {
           });
         }
         directionStatus.value = JSON.parse(message.data).value;
-        location.value = !location.value;
       }
       break;
     }
@@ -902,19 +902,7 @@ const mouseup = (event) => {
   time = 0;
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
-  let x;
-  let y;
-  if (location.value) {
-    x = parseInt(
-      (event.clientX - rect.left) * (imgHeight / iosCap.clientWidth)
-    );
-    y = parseInt((event.clientY - rect.top) * (imgWidth / iosCap.clientHeight));
-  } else {
-    x = parseInt((event.clientX - rect.left) * (imgWidth / iosCap.clientWidth));
-    y = parseInt(
-      (event.clientY - rect.top) * (imgHeight / iosCap.clientHeight)
-    );
-  }
+  const { x, y } = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
   inputBoxStyle.value = {
     left: `${event.clientX - rect.left}px`,
     top: `${event.clientY - rect.top}px`,
@@ -950,21 +938,9 @@ const mouseleave = () => {
 const mousedown = (event) => {
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
-  if (location.value) {
-    moveX = parseInt(
-      (event.clientX - rect.left) * (imgHeight / iosCap.clientWidth)
-    );
-    moveY = parseInt(
-      (event.clientY - rect.top) * (imgWidth / iosCap.clientHeight)
-    );
-  } else {
-    moveX = parseInt(
-      (event.clientX - rect.left) * (imgWidth / iosCap.clientWidth)
-    );
-    moveY = parseInt(
-      (event.clientY - rect.top) * (imgHeight / iosCap.clientHeight)
-    );
-  }
+  const point = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
+  moveX = point.x;
+  moveY = point.y;
   clearInterval(loop);
   loop = setInterval(() => {
     time += 500;
