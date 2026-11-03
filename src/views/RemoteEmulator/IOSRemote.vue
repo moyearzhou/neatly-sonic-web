@@ -29,6 +29,7 @@ import { useStore } from 'vuex';
 import axios from '@/http/axios';
 import { isIosTap, mapIosPointer } from './IOSPointer.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
+import { createIosRecovery, probeIosDevice } from './IOSRecovery.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
@@ -97,6 +98,9 @@ let imgHeight = 0;
 const loading = ref(false);
 const connectionError = ref('');
 const connectionReady = ref(false);
+const connectionState = ref('connecting');
+let frameTimer;
+let lastFrameAt = 0;
 let endpoint = '';
 let endpointAbort;
 let connectionTimer;
@@ -516,9 +520,11 @@ const stopConnections = () => {
   endpointAbort?.abort();
   endpointAbort = null;
   clearTimeout(connectionTimer);
+  clearInterval(frameTimer);
   connectionReady.value = false;
   screenRenderer?.close();
   oldBlob = null;
+  lastFrameAt = 0;
   clearInterval(loop);
   [websocket, terminalWebsocket, screenWebsocket].forEach(socket => {
     if (!socket) return;
@@ -527,15 +533,26 @@ const stopConnections = () => {
   });
   websocket = terminalWebsocket = screenWebsocket = null;
 };
-const failConnection = (message) => {
-  stopConnections();
-  connectionError.value = message;
-  loading.value = false;
-};
-const openSocket = async () => {
+const recovery = createIosRecovery({
+  connect: token => openSocket(token),
+  stop: stopConnections,
+  status: (state, detail) => {
+    connectionState.value = state;
+    const labels = {
+      locked: '等待手机输入密码解锁，解锁后会自动连接',
+      disconnected: '设备已断开，接回 USB 后会自动连接',
+      busy: '设备正在被占用，释放后会自动连接',
+    };
+    connectionError.value = detail || labels[state] || '';
+    if (state !== 'streaming') loading.value = false;
+  },
+});
+const failConnection = (message) => recovery.failed(message);
+const openSocket = async (token) => {
   stopConnections();
   const revision = connectionRevision;
-  connectionError.value = '';
+  connectionError.value = '正在检查设备连接状态';
+  connectionState.value = 'connecting';
   loading.value = true;
   remoteSIBPort.value = 0;
   remoteWDAPort.value = '';
@@ -543,14 +560,21 @@ const openSocket = async () => {
   endpointAbort = new AbortController();
   try {
     endpoint = await resolveAgentEndpoint(agent.value, { signal: endpointAbort.signal });
-    if (revision !== connectionRevision) return;
+    if (revision !== connectionRevision || !recovery.valid(token)) return;
+    const state = await probeIosDevice(endpoint, agent.value.secretKey, device.value.udId, { signal: endpointAbort.signal });
+    if (revision !== connectionRevision || !recovery.valid(token)) return;
+    if (['locked', 'disconnected', 'busy'].includes(state)) {
+      recovery.wait(state);
+      return;
+    }
+    connectionError.value = '正在启动远控服务';
     screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
     const suffix = `${agent.value.secretKey}/${device.value.udId}/${localStorage.getItem('SonicToken')}`;
     websocket = new WebSocket(`${endpoint}/websockets/ios/${suffix}`);
     terminalWebsocket = new WebSocket(`${endpoint}/websockets/ios/terminal/${suffix}`);
     screenWebsocket = new WebSocket(`${endpoint}/websockets/ios/screen/${suffix}`);
     const updateReady = () => {
-      connectionReady.value = [websocket, terminalWebsocket, screenWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
+      connectionReady.value = isDriverFinish.value && !!oldBlob && [websocket, terminalWebsocket, screenWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
       if (connectionReady.value && oldBlob) clearTimeout(connectionTimer);
     };
     [websocket, terminalWebsocket, screenWebsocket].forEach(socket => {
@@ -559,9 +583,16 @@ const openSocket = async () => {
         if (revision === connectionRevision) failConnection('Agent 连接已断开，请检查网络后重新连接');
       };
     });
-    websocket.onmessage = websocketOnmessage;
+    websocket.onmessage = event => { websocketOnmessage(event); updateReady(); };
     terminalWebsocket.onmessage = terminalWebsocketOnmessage;
-    screenWebsocket.onmessage = event => { screenWebsocketOnmessage(event); updateReady(); };
+    screenWebsocket.onmessage = event => {
+      screenWebsocketOnmessage(event); updateReady();
+    };
+    frameTimer = setInterval(() => {
+      if (revision === connectionRevision && lastFrameAt && Date.now() - lastFrameAt > 20000) {
+        failConnection('图像流已中断');
+      }
+    }, 5000);
     // Match the Agent's 180s WDA cold start plus stream/driver startup allowance.
     connectionTimer = setTimeout(() => {
       if (revision === connectionRevision) failConnection('等待 iOS 图像超时，请检查设备解锁状态和 WDA 后重新连接');
@@ -571,7 +602,7 @@ const openSocket = async () => {
   }
 };
 const reconnect = () => {
-  stopConnections();
+  recovery.close();
   getDeviceById(route.params.deviceId);
 };
 const screenUrls = ref([]);
@@ -725,15 +756,34 @@ let oldBlob;
 let screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
 const screenWebsocketOnmessage = (message) => {
   if (typeof message.data === 'string') {
-    failConnection('iOS 图像服务返回错误，请检查 WDA 后重新连接');
+    try {
+      if (JSON.parse(message.data).state === 'expired') {
+        recovery.finish('远控会话已到期，请重新连接');
+        return;
+      }
+    } catch { /* Unexpected text is a recoverable stream failure. */ }
+    failConnection('iOS 图像服务返回错误');
     return;
   }
   oldBlob = message.data;
+  lastFrameAt = Date.now();
+  clearTimeout(connectionTimer);
+  recovery.frame();
   loading.value = false;
   screenRenderer.push(message.data);
 };
 const websocketOnmessage = (message) => {
   switch (JSON.parse(message.data).msg) {
+    case 'iosConnection': {
+      const state = JSON.parse(message.data).state;
+      if (state === 'expired') {
+        recovery.finish('远控会话已到期，请重新连接');
+      } else if (['locked', 'disconnected', 'busy'].includes(state)) {
+        stopConnections();
+        recovery.wait(state);
+      } else failConnection('远控服务已中断');
+      break;
+    }
     case 'share':
       remoteSIBPort.value = JSON.parse(message.data).port;
       break;
@@ -880,7 +930,7 @@ const websocketOnmessage = (message) => {
       ElMessage.error({
         message: $t('androidRemoteTS.systemException'),
       });
-      close();
+      failConnection('远控服务异常');
       break;
     }
   }
@@ -1244,39 +1294,37 @@ const getElement = () => {
   );
 };
 const close = () => {
-  stopConnections();
+  recovery.close();
   window.close();
 };
 onBeforeUnmount(() => {
   deviceRequestRevision += 1;
-  stopConnections();
+  recovery.close();
 });
 const getDeviceById = (id) => {
   connectionError.value = '';
   loading.value = true;
+  const metadataFailed = (message) => {
+    connectionState.value = 'exhausted';
+    connectionError.value = message;
+    loading.value = false;
+  };
   const requestRevision = ++deviceRequestRevision;
   axios.get('/controller/devices', { params: { id } }).then((resp) => {
     if (requestRevision !== deviceRequestRevision) return;
     if (resp.code === 2000) {
       device.value = resp.data;
-      if (device.value.status !== 'ONLINE') {
-        ElMessage.error({
-          message: $t('androidRemoteTS.deviceFail'),
-        });
-        router.replace('/Index/Devices');
-        return;
-      }
       axios
         .get('/controller/agents', { params: { id: device.value.agentId } })
         .then((resp) => {
           if (requestRevision !== deviceRequestRevision) return;
           if (resp.code === 2000) {
             agent.value = resp.data;
-            openSocket();
-          } else failConnection('无法获取 Agent 信息，请重试');
-        }).catch(() => { if (requestRevision === deviceRequestRevision) failConnection('获取 Agent 信息失败，请重试'); });
-    } else failConnection('无法获取设备信息，请重试');
-  }).catch(() => { if (requestRevision === deviceRequestRevision) failConnection('获取设备信息失败，请重试'); });
+            recovery.start();
+          } else metadataFailed('无法获取 Agent 信息，请重试');
+        }).catch(() => { if (requestRevision === deviceRequestRevision) metadataFailed('获取 Agent 信息失败，请重试'); });
+    } else metadataFailed('无法获取设备信息，请重试');
+  }).catch(() => { if (requestRevision === deviceRequestRevision) metadataFailed('获取设备信息失败，请重试'); });
 };
 const getProjectList = () => {
   axios.get('/controller/projects/list').then((resp) => {
@@ -1400,7 +1448,7 @@ const checkAlive = () => {
     @close="close"
   />
   <div style="padding: 20px">
-    <el-alert v-if="connectionError" :title="connectionError" type="error" :closable="false" show-icon style="margin-bottom: 12px">
+    <el-alert v-if="connectionError" :title="connectionError"  :type="['exhausted', 'expired'].includes(connectionState) ? 'error' : 'warning'" :closable="false" show-icon style="margin-bottom: 12px">
       <el-button size="small" @click="reconnect">重新连接</el-button>
     </el-alert>
     <el-row
