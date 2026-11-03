@@ -994,6 +994,7 @@ const mouseup = (event) => {
   time = 0;
   if (!pointerDown) return;
   const tap = isIosTap(pointerDown, event);
+  const duration = Math.round(performance.now() - pointerDown.startedAt);
   pointerDown = null;
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
@@ -1018,6 +1019,7 @@ const mouseup = (event) => {
       JSON.stringify({
         type: 'debug',
         detail: 'swipe',
+        duration,
         pointA: `${moveX},${moveY}`,
         pointB: `${x},${y}`,
       })
@@ -1032,7 +1034,7 @@ const mouseleave = () => {
   isLongPress = false;
 };
 const mousedown = (event) => {
-  pointerDown = { clientX: event.clientX, clientY: event.clientY };
+  pointerDown = { clientX: event.clientX, clientY: event.clientY, startedAt: performance.now() };
   time = 0;
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
