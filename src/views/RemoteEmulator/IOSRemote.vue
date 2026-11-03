@@ -74,6 +74,7 @@ import {
 } from '@element-plus/icons';
 import { useI18n } from 'vue-i18n';
 import PackageList from '@/components/PackageList.vue';
+import PackageLibrary from '@/components/PackageLibrary.vue';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import PocoPane from '../../components/PocoPane.vue';
 import IOSPerf from '../../components/IOSPerf.vue';
@@ -400,7 +401,9 @@ const selectPackage = (val) => {
   });
   install(val);
 };
-const activeIntallTab = ref('pushInstallPane');
+const activeIntallTab = ref('library');
+const libraryRevision = ref(0);
+const libraryInstalling = ref(false);
 watch(filterText, (newValue, oldValue) => {
   tree.value.filter(newValue);
 });
@@ -516,6 +519,7 @@ const setImgData = (data) => {
   isShowImg.value = true;
 };
 const stopConnections = () => {
+  libraryInstalling.value = false;
   connectionRevision += 1;
   endpointAbort?.abort();
   endpointAbort = null;
@@ -868,13 +872,14 @@ const websocketOnmessage = (message) => {
       break;
     }
     case 'installFinish': {
+      libraryInstalling.value = false;
       if (JSON.parse(message.data).status === 'success') {
         ElMessage.success({
           message: $t('androidRemoteTS.install.success'),
         });
       } else {
         ElMessage.error({
-          message: $t('androidRemoteTS.install.fail'),
+          message: JSON.parse(message.data).detail || $t('androidRemoteTS.install.fail'),
         });
       }
       break;
@@ -1220,21 +1225,19 @@ const limitOut = () => {
     message: $t('androidRemoteTS.addOne'),
   });
 };
-const uploadPackage = (content) => {
+const installLibraryPackage = (row) => {
+  if (libraryInstalling.value) return;
+  const url = new URL(`/server/api/controller/packageLibrary/download?id=${row.id}`, window.location.origin).href;
+  libraryInstalling.value = sendIfOpen(websocket, JSON.stringify({ type: 'debug', detail: 'install', ipa: url, libraryPackageId: row.id, token: localStorage.getItem('SonicToken') }));
+};
+const uploadPackage = async (content) => {
+  if (!project.value?.id) { ElMessage.info('请先在安装包库选择所属项目'); activeIntallTab.value = 'library'; return; }
   uploadLoading.value = true;
-  const formData = new FormData();
-  formData.append('file', content.file);
-  formData.append('type', 'packageFiles');
-  axios
-    .post('/folder/upload', formData, {
-      headers: { 'Content-type': 'multipart/form-data' },
-    })
-    .then((resp) => {
-      uploadLoading.value = false;
-      if (resp.code === 2000) {
-        install(resp.data);
-      }
-    });
+  try {
+    const form = new FormData(); form.append('file', content.file); form.append('projectId', project.value.id);
+    const response = await axios.post('/controller/packageLibrary/upload', form);
+    if (response.code === 2000) { libraryRevision.value++; installLibraryPackage(response.data); }
+  } finally { uploadLoading.value = false; }
 };
 const uploadScan = (content) => {
   const formData = new FormData();
@@ -2003,6 +2006,10 @@ const checkAlive = () => {
           </el-tab-pane>
           <el-tab-pane :label="$t('androidRemoteTS.code.app')" name="apps">
             <el-tabs v-model="activeIntallTab" type="border-card" stretch>
+              <el-tab-pane label="安装包库" name="library">
+                <el-select v-model="project" value-key="id" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
+                <PackageLibrary :project-id="project?.id" platform="iOS" :device-id="device.id" :disabled="!connectionReady || libraryInstalling" :revision="libraryRevision" @install="installLibraryPackage" />
+              </el-tab-pane>
               <el-tab-pane name="pushInstallPane">
                 <template #label>
                   <strong>{{ $t('IOSRemote.installIPA') }}</strong>

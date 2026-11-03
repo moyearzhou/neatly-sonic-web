@@ -148,7 +148,7 @@ function rpc(action) {
         reject(new Error(t('harmonyTools.unknown')));
         disconnect();
       },
-      action.type === 'operation' && !['listApps', 'appInfo'].includes(action.operation) ? 150000 : 25000
+      action.operation === 'installLibrary' ? 500000 : action.type === 'operation' && !['listApps', 'appInfo'].includes(action.operation) ? 150000 : 25000
     );
     pending.set(id, { resolve, reject, timer });
   });

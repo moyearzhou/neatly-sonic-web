@@ -5,6 +5,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled, Box } from '@element-plus/icons';
 import { useStore } from 'vuex';
 import PackageList from '@/components/PackageList.vue';
+import PackageLibrary from '@/components/PackageLibrary.vue';
+import axios from '@/http/axios';
 import { fetchHap } from './HarmonyPackage.mjs';
 import Pageable from '@/components/Pageable.vue';
 import { createAppMetadataLoader } from './HarmonyAppMetadata.mjs';
@@ -17,6 +19,7 @@ const props = defineProps({
 });
 const { t } = useI18n();
 const emit = defineEmits(['busy']);
+const libraryRevision = ref(0);
 const apps = ref([]),
   query = ref(''),
   busy = ref(false),
@@ -28,7 +31,7 @@ const store = useStore(),
   installUrl = ref('');
 let downloadController;
 const page = ref(1),
-  installTab = ref('upload'),
+  installTab = ref('library'),
   dragOver = ref(false),
   fileInput = ref(null);
 const listLoading = ref(false),
@@ -110,15 +113,28 @@ async function install(file) {
   await perform(async () => {
     installing.value = true;
     try {
-      const transfer = await props.upload(file, (value) => {
-        progress.value = value;
-      });
-      await props.request('install', { transfer });
+      if (!project.value?.id) throw new Error('请先在安装包库选择所属项目');
+      const form = new FormData(); form.append('file', file); form.append('projectId', project.value.id);
+      const saved = await axios.post('/controller/packageLibrary/upload', form);
+      if (saved.code !== 2000) throw new Error(saved.message || '保存安装包失败');
+      libraryRevision.value++;
+      await props.request('installLibrary', { packageId: saved.data.id });
       ElMessage.success(t('harmonyTools.success'));
     } finally {
       installing.value = false;
     }
     await loadApps();
+  });
+}
+async function installLibraryPackage(row) {
+  if (disabled.value) return;
+  await perform(async () => {
+    installing.value = true;
+    try {
+      await props.request('installLibrary', { packageId: row.id });
+      ElMessage.success(t('harmonyTools.success'));
+      await loadApps();
+    } finally { installing.value = false; }
   });
 }
 async function installRemote(url) {
@@ -200,6 +216,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="apps-panel">
     <el-tabs v-model="installTab" type="border-card" stretch class="install-tabs">
+      <el-tab-pane name="library" label="安装包库">
+        <el-select v-model="project" value-key="id" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
+        <PackageLibrary :project-id="project?.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" @install="installLibraryPackage" />
+      </el-tab-pane>
       <el-tab-pane name="upload" :label="t('androidRemoteTS.code.pushInstall')">
         <div class="upload-area">
           <div

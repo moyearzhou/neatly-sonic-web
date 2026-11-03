@@ -40,7 +40,7 @@ $http.defaults.paramsSerializer = (params) =>
 $http.interceptors.request.use(
   (config) => {
     config.headers = {
-      'Content-Type': 'application/json',
+      ...(config.data instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       'Accept-Language': i18n.global.locale.value,
     };
     if (localStorage.getItem('SonicToken')) {

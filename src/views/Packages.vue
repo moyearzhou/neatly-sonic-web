@@ -7,6 +7,8 @@ import { useI18n } from 'vue-i18n';
 import jenkins from '../assets/img/jenkins.png';
 import axios from '../http/axios';
 import Pageable from '../components/Pageable.vue';
+import PackageLibrary from '../components/PackageLibrary.vue';
+const packageTab = ref('library');
 
 const { t: $t } = useI18n();
 
@@ -70,6 +72,9 @@ onMounted(() => {
 </script>
 
 <template>
+  <el-tabs v-model="packageTab">
+    <el-tab-pane label="安装包库" name="library"><PackageLibrary :project-id="Number(route.params.projectId)" /></el-tab-pane>
+    <el-tab-pane label="持续集成记录" name="ci">
   <a
     style="float: right; margin-bottom: 20px"
     href="https://sonic-cloud.cn/sch"
@@ -175,4 +180,6 @@ onMounted(() => {
     :page-size="pageData['size']"
     @change="getPackageList"
   ></pageable>
+    </el-tab-pane>
+  </el-tabs>
 </template>
