@@ -37,7 +37,7 @@ const unsubscribe = props.subscribe((value) => {
 async function start(channel) {
   error.value = '';
   running.value[channel] = true;
-  streamIds[channel] = crypto.randomUUID();
+  streamIds[channel] = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
     await props.request('streamStart', {
       channel,

@@ -13,6 +13,8 @@ import HarmonyProxy from './HarmonyProxy.vue';
 import HarmonyWeb from './HarmonyWeb.vue';
 import HarmonyFiles from './HarmonyFiles.vue';
 import H264Decoder from './H264Decoder';
+import JMuxer from 'jmuxer';
+import { HarmonyMse } from './HarmonyMse.mjs';
 import RenderDeviceName from '@/components/RenderDeviceName.vue';
 import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, SwitchButton, Close, FullScreen, Plus, Minus } from '@element-plus/icons';
 const { t } = useI18n();
@@ -69,6 +71,7 @@ function endSplit() {
   splitPointer = null;
 }
 
+const mseVideo = ref(null);
 const canvas = ref(null),
   device = ref({}),
   ready = ref(false),
@@ -309,7 +312,7 @@ async function connect() {
   disconnect();
   const revision = connectionRevision;
   status('connecting');
-  if (typeof VideoDecoder === 'undefined') {
+  if (typeof VideoDecoder === 'undefined' && typeof MediaSource === 'undefined') {
     status('unsupported');
     connecting = false;
     return;
@@ -334,7 +337,12 @@ async function connect() {
     }
     const agent = result.data;
     agentInfo.value = agent;
-    decoder = new H264Decoder(
+    const failed = () => { status('decodeFailed'); disconnect(); };
+    decoder = typeof VideoDecoder === 'undefined'
+      ? new HarmonyMse(mseVideo.value, canvas.value, JMuxer, (width, height) => {
+        screenRatio.value = width / height; frames++; hasFrame.value = true; lastFrameAt = Date.now();
+      }, failed)
+      : new H264Decoder(
       (frame) => {
         try {
           const c = canvas.value;
@@ -578,6 +586,7 @@ onBeforeUnmount(() => {
           <div class="device-stage">
             <div class="phone-display">
               <div class="screen-container">
+                <video ref="mseVideo" class="mse-source" muted autoplay playsinline />
                 <canvas
                   ref="canvas"
                   width="542"
