@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapIosPointer } from '../src/views/RemoteEmulator/IOSPointer.mjs';
+import { isIosTap, mapIosPointer } from '../src/views/RemoteEmulator/IOSPointer.mjs';
+
+test('small mouse wobble remains a tap while intentional dragging is a swipe', () => {
+  const start = { clientX: 100, clientY: 100 };
+  assert.equal(isIosTap(start, { clientX: 102, clientY: 101 }), true);
+  assert.equal(isIosTap(start, { clientX: 104, clientY: 100 }), true);
+  assert.equal(isIosTap(start, { clientX: 104, clientY: 104 }), false);
+  assert.equal(isIosTap(start, { clientX: 100, clientY: 140 }), false);
+});
 
 test('landscape iPad uses WDA landscape dimensions without swapping twice', () => {
   assert.deepEqual(mapIosPointer({clientX: 415, clientY: 320},

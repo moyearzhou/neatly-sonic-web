@@ -27,7 +27,8 @@ import {
 } from 'vue';
 import { useStore } from 'vuex';
 import axios from '@/http/axios';
-import { mapIosPointer } from './IOSPointer.mjs';
+import { isIosTap, mapIosPointer } from './IOSPointer.mjs';
+import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import StepList from '@/components/StepList.vue';
@@ -102,6 +103,7 @@ const directionStatus = {
 };
 let moveX = 0;
 let moveY = 0;
+let pointerDown = null;
 const depth = ref(50);
 const isFixTouch = false;
 const isPress = false;
@@ -525,7 +527,7 @@ const openSocket = (host, port, key, udId) => {
   terminalWebsocket.onmessage = terminalWebsocketOnmessage;
   terminalWebsocket.onclose = (e) => {};
   screenWebsocket.onmessage = screenWebsocketOnmessage;
-  screenWebsocket.onclose = (e) => {};
+  screenWebsocket.onclose = () => screenRenderer.close();
 };
 const screenUrls = ref([]);
 const quickCap = () => {
@@ -675,23 +677,10 @@ const terminalWebsocketOnmessage = (message) => {
   }
 };
 let oldBlob;
+const screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
 const screenWebsocketOnmessage = (message) => {
   oldBlob = message.data;
-  const blob = new Blob([message.data], { type: 'image/jpeg' });
-  const URL = window.URL || window.webkitURL;
-  const img = new Image();
-  const canvas = document.getElementById('iosCap');
-  const g = canvas.getContext('2d');
-  img.onload = function () {
-    // 不根据按钮组，使用数据源的分辨率点对点
-    const { width } = img;
-    const { height } = img;
-    canvas.width = width;
-    canvas.height = height;
-    g.drawImage(img, 0, 0, width, height);
-  };
-  const u = URL.createObjectURL(blob);
-  img.src = u;
+  screenRenderer.push(message.data);
 };
 const websocketOnmessage = (message) => {
   switch (JSON.parse(message.data).msg) {
@@ -791,6 +780,7 @@ const websocketOnmessage = (message) => {
       break;
     }
     case 'openDriver': {
+      loading.value = false;
       let msg = $t('IOSRemote.driverStatus.fail');
       if (JSON.parse(message.data).status === 'success') {
         msg = $t('IOSRemote.driverStatus.success');
@@ -798,7 +788,6 @@ const websocketOnmessage = (message) => {
         imgHeight = JSON.parse(message.data).height;
         isDriverFinish.value = true;
         remoteWDAPort.value = JSON.parse(message.data).wda;
-        loading.value = false;
         pocoPaneRef.value.setSize(
           JSON.parse(message.data).width,
           JSON.parse(message.data).height
@@ -900,6 +889,9 @@ const stopPerfmon = () => {
 const mouseup = (event) => {
   clearInterval(loop);
   time = 0;
+  if (!pointerDown) return;
+  const tap = isIosTap(pointerDown, event);
+  pointerDown = null;
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
   const { x, y } = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
@@ -907,7 +899,7 @@ const mouseup = (event) => {
     left: `${event.clientX - rect.left}px`,
     top: `${event.clientY - rect.top}px`,
   };
-  if (moveX === x && moveY === y) {
+  if (tap) {
     if (!isLongPress) {
       websocket.send(
         JSON.stringify({
@@ -933,9 +925,12 @@ const mouseup = (event) => {
 };
 const mouseleave = () => {
   clearInterval(loop);
+  pointerDown = null;
   isLongPress = false;
 };
 const mousedown = (event) => {
+  pointerDown = { clientX: event.clientX, clientY: event.clientY };
+  time = 0;
   const iosCap = document.getElementById('iosCap');
   const rect = iosCap.getBoundingClientRect();
   const point = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
@@ -1197,6 +1192,9 @@ const getElement = () => {
   );
 };
 const close = () => {
+  screenRenderer.close();
+  oldBlob = null;
+  clearInterval(loop);
   if (websocket !== null) {
     websocket.close();
     websocket = null;

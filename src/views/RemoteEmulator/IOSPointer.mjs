@@ -1,3 +1,9 @@
+export function isIosTap(start, end) {
+  // Use CSS pixels so a small mouse wobble does not become a slow WDA swipe
+  // when the device image is scaled down.
+  return Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) <= 4;
+}
+
 export function mapIosPointer(event, rect, canvas, driverWidth, driverHeight, calibrate = false) {
   // WDA's initial window size already follows its orientation; use the current
   // image to choose axes, including after a rotation or an MJPEG downscale.
