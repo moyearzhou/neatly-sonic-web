@@ -29,6 +29,7 @@ import { useStore } from 'vuex';
 import axios from '@/http/axios';
 import { isIosTap, mapIosPointer } from './IOSPointer.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
+import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import StepList from '@/components/StepList.vue';
@@ -94,6 +95,13 @@ const text = ref({ content: '' });
 let imgWidth = 0;
 let imgHeight = 0;
 const loading = ref(false);
+const connectionError = ref('');
+const connectionReady = ref(false);
+let endpoint = '';
+let endpointAbort;
+let connectionTimer;
+let connectionRevision = 0;
+let deviceRequestRevision = 0;
 const pocoLoading = ref(false);
 const appList = ref([]);
 const filterAppText = ref('');
@@ -178,7 +186,8 @@ defineProps({
 const tabWebView = (port, id, transTitle) => {
   title.value = transTitle;
   isWebView.value = false;
-  iframeUrl.value = `/chrome/devtools/inspector.html?ws=${agent.value.host}:${agent.value.port}/websockets/webView/${agent.value.secretKey}/${port}/${id}`;
+  const target = `${endpoint.replace(/^wss?:\/\//, '')}/websockets/webView/${agent.value.secretKey}/${port}/${id}`;
+  iframeUrl.value = `/chrome/devtools/inspector.html?${endpoint.startsWith('wss:') ? 'wss' : 'ws'}=${encodeURIComponent(target)}`;
   nextTick(() => {
     iFrameHeight.value = document.body.clientHeight - 180;
   });
@@ -190,7 +199,7 @@ const switchIsWebView = () => {
 
 const getWebViewForward = () => {
   webViewLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'forwardView',
     })
@@ -240,7 +249,7 @@ const simLocation = ref({
   lat: 0.0,
 });
 const locationSet = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'location',
       detail: 'set',
@@ -253,7 +262,7 @@ const locationSet = () => {
   });
 };
 const locationUnset = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'location',
       detail: 'unset',
@@ -264,7 +273,7 @@ const locationUnset = () => {
   });
 };
 const switchScreen = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'screen',
       detail: screenFps.value,
@@ -272,7 +281,7 @@ const switchScreen = () => {
   );
 };
 const openApp = (pkg) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'launch',
       pkg,
@@ -280,7 +289,7 @@ const openApp = (pkg) => {
   );
 };
 const killApp = (pkg) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'kill',
       pkg,
@@ -295,7 +304,7 @@ const refreshAppList = () => {
   ElMessage.success({
     message: $t('IOSRemote.loadingAppList'),
   });
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'appList',
     })
@@ -305,7 +314,7 @@ const uninstallApp = (pkg) => {
   ElMessage.success({
     message: $t('androidRemoteTS.startUninstall'),
   });
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'uninstallApp',
       detail: pkg,
@@ -313,14 +322,14 @@ const uninstallApp = (pkg) => {
   );
 };
 const startProxy = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'proxy',
     })
   );
 };
 const installCert = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'installCert',
     })
@@ -467,7 +476,7 @@ const copy = (value) => {
 };
 const getPoco = (engine, port) => {
   pocoLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'poco',
@@ -502,32 +511,68 @@ const setImgData = (data) => {
   };
   isShowImg.value = true;
 };
-const openSocket = (host, port, key, udId) => {
-  if ('WebSocket' in window) {
-    websocket = new WebSocket(
-      `ws://${host}:${port}/websockets/ios/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`
-    );
-    terminalWebsocket = new WebSocket(
-      `ws://${host}:${port}/websockets/ios/terminal/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`
-    );
-    screenWebsocket = new WebSocket(
-      `ws://${host}:${port}/websockets/ios/screen/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`
-    );
-  } else {
-    console.error($t('androidRemoteTS.noWebSocket'));
+const stopConnections = () => {
+  connectionRevision += 1;
+  endpointAbort?.abort();
+  endpointAbort = null;
+  clearTimeout(connectionTimer);
+  connectionReady.value = false;
+  screenRenderer?.close();
+  oldBlob = null;
+  clearInterval(loop);
+  [websocket, terminalWebsocket, screenWebsocket].forEach(socket => {
+    if (!socket) return;
+    socket.onopen = socket.onclose = socket.onerror = socket.onmessage = null;
+    socket.close();
+  });
+  websocket = terminalWebsocket = screenWebsocket = null;
+};
+const failConnection = (message) => {
+  stopConnections();
+  connectionError.value = message;
+  loading.value = false;
+};
+const openSocket = async () => {
+  stopConnections();
+  const revision = connectionRevision;
+  connectionError.value = '';
+  loading.value = true;
+  remoteSIBPort.value = 0;
+  remoteWDAPort.value = '';
+  isDriverFinish.value = false;
+  endpointAbort = new AbortController();
+  try {
+    endpoint = await resolveAgentEndpoint(agent.value, { signal: endpointAbort.signal });
+    if (revision !== connectionRevision) return;
+    screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
+    const suffix = `${agent.value.secretKey}/${device.value.udId}/${localStorage.getItem('SonicToken')}`;
+    websocket = new WebSocket(`${endpoint}/websockets/ios/${suffix}`);
+    terminalWebsocket = new WebSocket(`${endpoint}/websockets/ios/terminal/${suffix}`);
+    screenWebsocket = new WebSocket(`${endpoint}/websockets/ios/screen/${suffix}`);
+    const updateReady = () => {
+      connectionReady.value = [websocket, terminalWebsocket, screenWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
+      if (connectionReady.value && oldBlob) clearTimeout(connectionTimer);
+    };
+    [websocket, terminalWebsocket, screenWebsocket].forEach(socket => {
+      socket.onopen = updateReady;
+      socket.onerror = socket.onclose = () => {
+        if (revision === connectionRevision) failConnection('Agent 连接已断开，请检查网络后重新连接');
+      };
+    });
+    websocket.onmessage = websocketOnmessage;
+    terminalWebsocket.onmessage = terminalWebsocketOnmessage;
+    screenWebsocket.onmessage = event => { screenWebsocketOnmessage(event); updateReady(); };
+    // Match the Agent's 180s WDA cold start plus stream/driver startup allowance.
+    connectionTimer = setTimeout(() => {
+      if (revision === connectionRevision) failConnection('等待 iOS 图像超时，请检查设备解锁状态和 WDA 后重新连接');
+    }, 240000);
+  } catch (error) {
+    if (revision === connectionRevision) failConnection(error.message);
   }
-  websocket.onmessage = websocketOnmessage;
-  websocket.onclose = (e) => {};
-  terminalWebsocket.onmessage = terminalWebsocketOnmessage;
-  terminalWebsocket.onclose = (e) => {};
-  screenWebsocket.onmessage = screenWebsocketOnmessage;
-  screenWebsocket.onclose = () => screenRenderer.close();
+};
+const reconnect = () => {
+  stopConnections();
+  getDeviceById(route.params.deviceId);
 };
 const screenUrls = ref([]);
 const quickCap = () => {
@@ -570,7 +615,7 @@ const logOutPut = ref([]);
 const logFilter = ref('');
 const terminalScroll = ref(null);
 const getSyslog = () => {
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'syslog',
       filter: logFilter.value,
@@ -578,7 +623,7 @@ const getSyslog = () => {
   );
 };
 const stopSyslog = () => {
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'stopSyslog',
     })
@@ -632,7 +677,7 @@ watch(
 );
 const getProcessList = () => {
   clearProcess();
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'processList',
     })
@@ -677,9 +722,14 @@ const terminalWebsocketOnmessage = (message) => {
   }
 };
 let oldBlob;
-const screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
+let screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
 const screenWebsocketOnmessage = (message) => {
+  if (typeof message.data === 'string') {
+    failConnection('iOS 图像服务返回错误，请检查 WDA 后重新连接');
+    return;
+  }
   oldBlob = message.data;
+  loading.value = false;
   screenRenderer.push(message.data);
 };
 const websocketOnmessage = (message) => {
@@ -780,7 +830,9 @@ const websocketOnmessage = (message) => {
       break;
     }
     case 'openDriver': {
-      loading.value = false;
+      if (JSON.parse(message.data).status !== 'success') {
+        failConnection('iOS 驱动初始化失败，请检查设备解锁状态和 WDA 后重新连接');
+      }
       let msg = $t('IOSRemote.driverStatus.fail');
       if (JSON.parse(message.data).status === 'success') {
         msg = $t('IOSRemote.driverStatus.success');
@@ -839,7 +891,7 @@ const inputBoxStyle = ref({});
 const paste = ref('');
 const changeInputHandle = () => {
   if (inputValue.value) {
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'send',
         detail: inputValue.value,
@@ -849,7 +901,7 @@ const changeInputHandle = () => {
   }
 };
 const deleteInputHandle = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'send',
       detail: '\u007F',
@@ -857,7 +909,7 @@ const deleteInputHandle = () => {
   );
 };
 const setPasteboard = (text) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'setPasteboard',
       detail: text,
@@ -865,14 +917,14 @@ const setPasteboard = (text) => {
   );
 };
 const getPasteboard = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'getPasteboard',
     })
   );
 };
 const startPerfmon = (bundleId) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'startPerfmon',
       bundleId,
@@ -880,7 +932,7 @@ const startPerfmon = (bundleId) => {
   );
 };
 const stopPerfmon = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'stopPerfmon',
     })
@@ -901,7 +953,7 @@ const mouseup = (event) => {
   };
   if (tap) {
     if (!isLongPress) {
-      websocket.send(
+      sendIfOpen(websocket,
         JSON.stringify({
           type: 'debug',
           detail: 'tap',
@@ -911,7 +963,7 @@ const mouseup = (event) => {
       inputBox.value.focus();
     }
   } else {
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'debug',
         detail: 'swipe',
@@ -940,7 +992,7 @@ const mousedown = (event) => {
   loop = setInterval(() => {
     time += 500;
     if (time >= 1000 && isLongPress === false) {
-      websocket.send(
+      sendIfOpen(websocket,
         JSON.stringify({
           type: 'debug',
           detail: 'longPress',
@@ -1034,7 +1086,7 @@ const print = (data) => {
 };
 const getEleScreen = (xpath) => {
   elementScreenLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'eleScreen',
@@ -1051,7 +1103,7 @@ const setStepLog = (data) => {
 const runStep = () => {
   debugLoading.value = true;
   activeTab2.value = 'log';
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'runStep',
@@ -1061,7 +1113,7 @@ const runStep = () => {
 };
 const checkLocation = (data) => {
   checkElementLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'checkLocation',
@@ -1073,7 +1125,7 @@ const checkLocation = (data) => {
 };
 const stopStep = () => {
   debugLoading.value = false;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'stopStep',
@@ -1084,7 +1136,7 @@ const stopStep = () => {
   );
 };
 const pressKey = (key) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'keyEvent',
@@ -1149,7 +1201,7 @@ const uploadScan = (content) => {
     });
 };
 const scan = (url) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'scan',
       url,
@@ -1158,7 +1210,7 @@ const scan = (url) => {
 };
 const install = (ipa) => {
   if (ipa.length > 0) {
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'debug',
         detail: 'install',
@@ -1171,7 +1223,7 @@ const install = (ipa) => {
   }
 };
 const sendCommand = (text) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'siri',
@@ -1182,7 +1234,7 @@ const sendCommand = (text) => {
 const getElement = () => {
   elementLoading.value = true;
   setImgData(null);
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'tree',
@@ -1192,29 +1244,19 @@ const getElement = () => {
   );
 };
 const close = () => {
-  screenRenderer.close();
-  oldBlob = null;
-  clearInterval(loop);
-  if (websocket !== null) {
-    websocket.close();
-    websocket = null;
-  }
-  if (terminalWebsocket !== null) {
-    terminalWebsocket.close();
-    terminalWebsocket = null;
-  }
-  if (screenWebsocket !== null) {
-    screenWebsocket.close();
-    screenWebsocket = null;
-  }
+  stopConnections();
   window.close();
 };
 onBeforeUnmount(() => {
-  close();
+  deviceRequestRevision += 1;
+  stopConnections();
 });
 const getDeviceById = (id) => {
+  connectionError.value = '';
   loading.value = true;
+  const requestRevision = ++deviceRequestRevision;
   axios.get('/controller/devices', { params: { id } }).then((resp) => {
+    if (requestRevision !== deviceRequestRevision) return;
     if (resp.code === 2000) {
       device.value = resp.data;
       if (device.value.status !== 'ONLINE') {
@@ -1227,18 +1269,14 @@ const getDeviceById = (id) => {
       axios
         .get('/controller/agents', { params: { id: device.value.agentId } })
         .then((resp) => {
+          if (requestRevision !== deviceRequestRevision) return;
           if (resp.code === 2000) {
             agent.value = resp.data;
-            openSocket(
-              agent.value.host,
-              agent.value.port,
-              agent.value.secretKey,
-              device.value.udId
-            );
-          }
-        });
-    }
-  });
+            openSocket();
+          } else failConnection('无法获取 Agent 信息，请重试');
+        }).catch(() => { if (requestRevision === deviceRequestRevision) failConnection('获取 Agent 信息失败，请重试'); });
+    } else failConnection('无法获取设备信息，请重试');
+  }).catch(() => { if (requestRevision === deviceRequestRevision) failConnection('获取设备信息失败，请重试'); });
 };
 const getProjectList = () => {
   axios.get('/controller/projects/list').then((resp) => {
@@ -1362,7 +1400,11 @@ const checkAlive = () => {
     @close="close"
   />
   <div style="padding: 20px">
+    <el-alert v-if="connectionError" :title="connectionError" type="error" :closable="false" show-icon style="margin-bottom: 12px">
+      <el-button size="small" @click="reconnect">重新连接</el-button>
+    </el-alert>
     <el-row
+      :inert="!connectionReady ? '' : null"
       :gutter="24"
       @mouseup="lineMouseup"
       @mouseleave="lineMouseleave"

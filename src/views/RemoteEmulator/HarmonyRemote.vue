@@ -15,6 +15,7 @@ import HarmonyFiles from './HarmonyFiles.vue';
 import H264Decoder from './H264Decoder';
 import JMuxer from 'jmuxer';
 import { HarmonyMse } from './HarmonyMse.mjs';
+import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import RenderDeviceName from '@/components/RenderDeviceName.vue';
 import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, SwitchButton, Close, FullScreen, Plus, Minus } from '@element-plus/icons';
 const { t } = useI18n();
@@ -114,6 +115,7 @@ let lastMove = 0,
   moveTimer,
   statsTimer,
   connectTimer;
+let endpointAbort;
 let connecting = false,
   connectionRevision = 0;
 function status(key) {
@@ -286,6 +288,8 @@ function cancelPointer() {
 }
 function disconnect() {
   connectionRevision++;
+  endpointAbort?.abort();
+  endpointAbort = null;
   stopRecording();
   cancelPointer();
   ready.value = false;
@@ -337,6 +341,9 @@ async function connect() {
     }
     const agent = result.data;
     agentInfo.value = agent;
+    endpointAbort = new AbortController();
+    const endpoint = await resolveAgentEndpoint(agent, { signal: endpointAbort.signal });
+    if (disposed || revision !== connectionRevision) return;
     const failed = () => { status('decodeFailed'); disconnect(); };
     decoder = typeof VideoDecoder === 'undefined'
       ? new HarmonyMse(mseVideo.value, canvas.value, JMuxer, (width, height) => {
@@ -370,11 +377,10 @@ async function connect() {
         disconnect();
       }
     );
-    const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-    socket = new WebSocket(`${protocol}://${agent.host}:${agent.port}/websockets/harmony/${encodeURIComponent(device.value.udId)}`);
+    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}`);
     socket.binaryType = 'arraybuffer';
     socket.onopen = () =>
-      socket.send(
+      sendIfOpen(socket,
         JSON.stringify({
           type: 'auth',
           key: agent.secretKey,
@@ -428,9 +434,9 @@ async function connect() {
       status('failed');
       disconnect();
     }, 40000);
-  } catch {
+  } catch (error) {
     if (revision === connectionRevision) {
-      status('failed');
+      message.value = error.message || t('harmonyRemote.failed');
       disconnect();
     }
   } finally {
