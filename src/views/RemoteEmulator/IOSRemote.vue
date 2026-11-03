@@ -153,7 +153,7 @@ const updateImgEle = ref(null);
 const title = ref('');
 const uploadLoading = ref(false);
 const location = ref(false);
-const screenFps = ref('high');
+const screenFps = ref('low');
 const isWebView = ref(true);
 const webViewListDetail = ref([]);
 const iframeUrl = ref('');
@@ -889,6 +889,7 @@ const websocketOnmessage = (message) => {
         imgWidth = JSON.parse(message.data).width;
         imgHeight = JSON.parse(message.data).height;
         isDriverFinish.value = true;
+        switchScreen();
         remoteWDAPort.value = JSON.parse(message.data).wda;
         pocoPaneRef.value.setSize(
           JSON.parse(message.data).width,
