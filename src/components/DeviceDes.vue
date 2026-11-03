@@ -1,4 +1,6 @@
 <script setup>
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
+import { iosDeviceStatus } from './IOSDeviceStatus.mjs';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ColorImg from '@/components/ColorImg.vue';
@@ -19,6 +21,26 @@ const props = defineProps({
   },
 });
 const emit = defineEmits(['flush']);
+const iosRuntime = ref({});
+const now = ref(Date.now());
+let runtimeTimer;
+let runtimeRevision = 0;
+let runtimeStopped = false;
+const loadIosRuntime = async () => {
+  if (props.device.platform !== 2 || runtimeStopped) return;
+  const revision = ++runtimeRevision;
+  try {
+    const response = await axios.get('/controller/devices/iosRuntime', { params: { 'ids[]': props.device.id }, timeout: 10000 });
+    if (!runtimeStopped && revision === runtimeRevision) iosRuntime.value = response.code === 2000 ? response.data?.[props.device.id] || {} : {};
+  } catch { if (revision === runtimeRevision) iosRuntime.value = {}; }
+  now.value = Date.now();
+};
+const iosStatus = computed(() => iosDeviceStatus(iosRuntime.value, props.device.status, now.value));
+const batteryLevel = computed(() => props.device.platform === 2 ? iosRuntime.value.level ?? props.device.level : props.device.level);
+const batteryTemperature = computed(() => props.device.platform === 2 ? iosRuntime.value.temperature ?? props.device.temperature : props.device.temperature);
+watch(() => props.device.id, () => { iosRuntime.value = {}; loadIosRuntime(); });
+onMounted(() => { loadIosRuntime(); runtimeTimer = setInterval(loadIosRuntime, 15000); });
+onUnmounted(() => { runtimeStopped = true; runtimeRevision++; clearInterval(runtimeTimer); });
 const upload = (content) => {
   const formData = new FormData();
   formData.append('file', content.file);
@@ -241,6 +263,10 @@ const findAgentById = (id) => {
             <span v-if="device.platform === 6">HarmonyOS NEXT</span>
             <span style="margin-left: 6px">{{ device.version }}</span>
           </el-form-item>
+          <template v-if="device.platform === 2">
+            <el-form-item label="连接方式"><span>{{ iosStatus.connection }}</span></el-form-item>
+            <el-form-item label="远控服务"><span>{{ iosStatus.remote }}</span></el-form-item>
+          </template>
           <el-form-item :label="$t('devices.form.battery.level')">
             <div
               :style="{
@@ -248,54 +274,54 @@ const findAgentById = (id) => {
                 display: 'flex',
                 'align-items': 'center',
                 color:
-                  device['level'] === 0 ||
+                  (device.platform === 2 && iosStatus.stale) ? '#909399' : batteryLevel === 0 ||
                   (device.status !== 'ONLINE' &&
                     device.status !== 'DEBUGGING' &&
                     device.status !== 'TESTING')
                     ? '#606266'
-                    : device['level'] <= 30
+                    : batteryLevel <= 30
                     ? '#F56C6C'
-                    : device['level'] <= 70
+                    : batteryLevel <= 70
                     ? '#E6A23C'
                     : '#67C23A',
               }"
             >
               <ColorImg
                 v-if="
-                  device['level'] !== 0 &&
+                  batteryLevel !== 0 &&
                   (device.status === 'ONLINE' ||
                     device.status === 'DEBUGGING' ||
                     device.status === 'TESTING')
                 "
                 style="margin-right: 5px"
                 :src="
-                  device['level'] <= 25
+                  batteryLevel <= 25
                     ? img['./../assets/img/powerLow.png'].default
-                    : device['level'] <= 50
+                    : batteryLevel <= 50
                     ? img['./../assets/img/powerMid.png'].default
-                    : device['level'] <= 75
+                    : batteryLevel <= 75
                     ? img['./../assets/img/powerHigh.png'].default
                     : img['./../assets/img/powerFull.png'].default
                 "
                 :width="20"
                 :height="20"
                 :color="
-                  device['level'] === 0
+                  (device.platform === 2 && iosStatus.stale) ? '#909399' : batteryLevel === 0
                     ? '#606266'
-                    : device['level'] <= 30
+                    : batteryLevel <= 30
                     ? '#F56C6C'
-                    : device['level'] <= 70
+                    : batteryLevel <= 70
                     ? '#E6A23C'
                     : '#67C23A'
                 "
               />
               {{
-                device['level'] === 0 ||
+                batteryLevel === 0 ||
                 (device.status !== 'ONLINE' &&
                   device.status !== 'DEBUGGING' &&
                   device.status !== 'TESTING')
                   ? $t('form.unknown')
-                  : device['level']
+                  : batteryLevel
               }}
             </div>
           </el-form-item>
@@ -306,20 +332,20 @@ const findAgentById = (id) => {
                 display: 'flex',
                 'align-items': 'center',
                 color:
-                  device.status !== 'ONLINE' &&
+                  (device.platform === 2 && iosStatus.stale) ? '#909399' : device.status !== 'ONLINE' &&
                   device.status !== 'DEBUGGING' &&
                   device.status !== 'TESTING'
                     ? '#606266'
-                    : device['temperature'] < 300
+                    : batteryTemperature < 300
                     ? '#67C23A'
-                    : device['temperature'] < 350
+                    : batteryTemperature < 350
                     ? '#E6A23C'
                     : '#F56C6C',
               }"
             >
               <ColorImg
                 v-if="
-                  device['temperature'] !== 0 &&
+                  batteryTemperature !== 0 &&
                   (device.status === 'ONLINE' ||
                     device.status === 'DEBUGGING' ||
                     device.status === 'TESTING')
@@ -329,24 +355,29 @@ const findAgentById = (id) => {
                 :width="20"
                 :height="20"
                 :color="
-                  device['temperature'] === 0
+                  (device.platform === 2 && iosStatus.stale) ? '#909399' : batteryTemperature === 0
                     ? '#606266'
-                    : device['temperature'] < 300
+                    : batteryTemperature < 300
                     ? '#67C23A'
-                    : device['temperature'] < 350
+                    : batteryTemperature < 350
                     ? '#E6A23C'
                     : '#F56C6C'
                 "
               />
               {{
-                device['temperature'] === 0 ||
+                batteryTemperature === 0 ||
                 (device.status !== 'ONLINE' &&
                   device.status !== 'DEBUGGING' &&
                   device.status !== 'TESTING')
                   ? $t('form.unknown')
-                  : (device['temperature'] / 10).toFixed(1) + ' ℃'
+                  : (batteryTemperature / 10).toFixed(1) + ' ℃'
               }}
             </div>
+          </el-form-item>
+          <el-form-item v-if="device.platform === 2" label="电量更新">
+            <span :style="{ color: iosStatus.stale ? '#E6A23C' : '#909399', fontSize: '12px' }">
+              {{ iosStatus.batteryTime }}{{ iosStatus.stale ? '（数据已过期）' : '' }}
+            </span>
           </el-form-item>
           <el-form-item :label="$t('devices.form.agent')">
             <div>{{ findAgentById(device.agentId) }}</div>
@@ -354,6 +385,7 @@ const findAgentById = (id) => {
         </el-form>
       </el-col>
     </el-row>
+    <div v-if="device.platform === 2" style="color: #909399; font-size: 12px; margin: 0 0 10px 10px">空闲仅表示未被占用，远控服务需单独启动</div>
     <div style="text-align: center">
       <el-button
         type="primary"
@@ -424,7 +456,7 @@ const findAgentById = (id) => {
                 display: 'flex',
                 'align-items': 'center',
                 color:
-                  device['voltage'] === 0 ||
+                  (device.platform === 2 && iosStatus.stale) ? '#909399' : device['voltage'] === 0 ||
                   (device.status !== 'ONLINE' &&
                     device.status !== 'DEBUGGING' &&
                     device.status !== 'TESTING')
