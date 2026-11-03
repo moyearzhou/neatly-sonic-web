@@ -16,6 +16,7 @@
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import JMuxer from 'jmuxer';
+import { sendIfOpen } from '../AgentEndpoint.mjs';
 
 class Scrcpy {
   // 构造
@@ -63,6 +64,8 @@ class Scrcpy {
       this.websocket = new WebSocket(socketURL);
       this.websocket.binaryType = 'arraybuffer';
       this.websocket.addEventListener('message', (event) => {
+        if (!this.websocket) return;
+        if (typeof event.data === 'object') props.onframe?.();
         if (typeof event.data === 'string') {
           this.cmdFN(JSON.parse(event.data));
           onmessage && onmessage(event);
@@ -78,14 +81,11 @@ class Scrcpy {
           onmessage && onmessage(event);
         }
       });
-      this.websocket.addEventListener('error', (e) => {
-        console.log('Socket Error');
-        const { onclose } = props;
-        onclose && onclose(e);
-      });
+      this.websocket.addEventListener('error', (e) => props.onclose?.(e));
+      this.websocket.addEventListener('close', (e) => props.onclose?.(e));
       this.websocket.addEventListener('open', (e) => {
         // console.log('open!!', e);
-        this.websocket.send(
+        sendIfOpen(this.websocket,
           JSON.stringify({
             type: 'switch',
             detail: this.excuteMode.toLowerCase(),
@@ -96,10 +96,12 @@ class Scrcpy {
   }
 
   switchMode = (mode) => {
+    if (this.excuteMode === mode) return;
     this.excuteMode = mode;
-    this.destroy();
+    this.jmuxer?.destroy();
+    this.jmuxer = null;
     this.initial(this.props);
-    this.websocket.send(
+    sendIfOpen(this.websocket,
       JSON.stringify({
         type: 'switch',
         detail: this.excuteMode.toLowerCase(),
@@ -115,6 +117,12 @@ class Scrcpy {
     this.jmuxer && this.jmuxer.destroy();
     // 释放内存
     this.jmuxer = null;
+    if (this.websocket) {
+      // Explicit teardown must not trigger a stale session's failure callback.
+      this.props.onclose = null;
+      this.websocket.close();
+      this.websocket = null;
+    }
     window.onfocus = null;
   }
 
@@ -122,7 +130,7 @@ class Scrcpy {
     const videoDom = document.getElementById(this.props?.node || 'player');
     window.onfocus = function () {
       // 将当前播放进度更新至当前最新缓冲时间
-      videoDom.currentTime = Math.ceil(videoDom.buffered.end(0));
+      if (videoDom?.buffered.length) videoDom.currentTime = videoDom.buffered.end(videoDom.buffered.length - 1);
     };
   }
 }

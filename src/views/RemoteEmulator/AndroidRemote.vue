@@ -78,6 +78,7 @@ import AudioProcessor from '@/lib/audio-processor';
 import wifiLogo from '@/assets/img/wifi.png';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import Scrcpy from './Scrcpy';
+import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import PocoPane from '../../components/PocoPane.vue';
 import AndroidPerf from '../../components/AndroidPerf.vue';
 import RemotePageHeader from '../../components/RemotePageHeader.vue';
@@ -102,6 +103,13 @@ const terminalHeight = ref(0);
 const caseList = ref(null);
 const loading = ref(false);
 const driverLoading = ref(false);
+const connectionError = ref('');
+const controlReady = ref(false);
+let endpoint = '';
+let connectionAbort = null;
+let connectionTimer = null;
+let connectionGeneration = 0;
+let deviceRequestGeneration = 0;
 const remoteAdbLoading = ref(true);
 const appList = ref([]);
 const device = ref({});
@@ -209,7 +217,7 @@ const switchTabs = (e) => {
   }
 };
 const startPerfmon = (bundleId) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'startPerfmon',
       bundleId,
@@ -217,7 +225,7 @@ const startPerfmon = (bundleId) => {
   );
 };
 const stopPerfmon = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'stopPerfmon',
     })
@@ -243,7 +251,8 @@ defineProps({
 const tabWebView = (port, id, transTitle) => {
   title.value = transTitle;
   isWebView.value = false;
-  iframeUrl.value = `/chrome/devtools/inspector.html?ws=${agent.value.host}:${agent.value.port}/websockets/webView/${agent.value.secretKey}/${port}/${id}`;
+  const target = `${endpoint.replace(/^wss?:\/\//, '')}/websockets/webView/${agent.value.secretKey}/${port}/${id}`;
+  iframeUrl.value = `/chrome/devtools/inspector.html?${endpoint.startsWith('wss:') ? 'wss' : 'ws'}=${encodeURIComponent(target)}`;
   nextTick(() => {
     iFrameHeight.value = document.body.clientHeight - 150;
   });
@@ -498,42 +507,86 @@ const setImgData = () => {
   };
   isShowImg.value = true;
 };
-const openSocket = (host, port, key, udId) => {
-  if ('WebSocket' in window) {
-    //
-    websocket = new WebSocket(
-      `ws://${host}:${port}/websockets/android/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`
-    );
-    //
+const stopConnections = () => {
+  connectionGeneration += 1;
+  connectionAbort?.abort();
+  connectionAbort = null;
+  clearTimeout(connectionTimer);
+  controlReady.value = false;
+  [websocket, screenWebsocket, terminalWebsocket].forEach(socket => {
+    if (!socket) return;
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.onmessage = null;
+    socket.close();
+  });
+  websocket = screenWebsocket = terminalWebsocket = null;
+  __Scrcpy?.destroy();
+  __Scrcpy = null;
+  if (audioPlayer) destroyAudio();
+};
+const failConnection = (message) => {
+  stopConnections();
+  connectionError.value = message;
+  loading.value = false;
+  driverLoading.value = false;
+};
+const openSocket = async () => {
+  stopConnections();
+  connectionError.value = '';
+  loading.value = true;
+  driverLoading.value = true;
+  connectionAbort = new AbortController();
+  const generation = connectionGeneration;
+  try {
+    endpoint = await resolveAgentEndpoint(agent.value, { signal: connectionAbort.signal });
+    if (generation !== connectionGeneration) return;
+    const { secretKey: key } = agent.value;
+    const udId = device.value.udId;
+    const token = localStorage.getItem('SonicToken');
+    let imageReady = false;
+    const updateReady = () => {
+      controlReady.value = [websocket, screenWebsocket, terminalWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
+      if (imageReady && controlReady.value) clearTimeout(connectionTimer);
+    };
+    const failed = () => {
+      if (generation === connectionGeneration) failConnection('Agent 连接已断开，请检查网络后重连');
+    };
+    websocket = new WebSocket(`${endpoint}/websockets/android/${key}/${udId}/${token}`);
+    websocket.onopen = updateReady;
+    websocket.onmessage = websocketOnmessage;
+    websocket.onclose = failed;
+    websocket.onerror = failed;
     __Scrcpy = new Scrcpy({
-      socketURL: `ws://${host}:${port}/websockets/android/screen/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`,
+      socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}`,
       node: 'scrcpy-video',
       onmessage: screenWebsocketOnmessage,
+      onframe: () => { imageReady = true; loading.value = false; updateReady(); },
+      onclose: failed,
       excuteMode: screenMode.value,
     });
     screenWebsocket = __Scrcpy.websocket;
+    screenWebsocket.onopen = updateReady;
     changeScreenMode(screenMode.value, 1);
-    //
-    terminalWebsocket = new WebSocket(
-      `ws://${host}:${port}/websockets/android/terminal/${key}/${udId}/${localStorage.getItem(
-        'SonicToken'
-      )}`
-    );
-  } else {
-    console.error($t('androidRemoteTS.noWebSocket'));
+    terminalWebsocket = new WebSocket(`${endpoint}/websockets/android/terminal/${key}/${udId}/${token}`);
+    terminalWebsocket.onopen = updateReady;
+    terminalWebsocket.onmessage = terminalWebsocketOnmessage;
+    terminalWebsocket.onclose = failed;
+    terminalWebsocket.onerror = failed;
+    connectionTimer = setTimeout(() => {
+      if (generation === connectionGeneration) failConnection('等待设备图像超时，请检查 Agent 和设备后重连');
+    }, 30000);
+  } catch (error) {
+    if (generation === connectionGeneration) failConnection(error.message);
   }
-  websocket.onmessage = websocketOnmessage;
-  websocket.onclose = (e) => {};
-  terminalWebsocket.onmessage = terminalWebsocketOnmessage;
-  terminalWebsocket.onclose = (e) => {};
-  driverLoading.value = true;
+};
+const reconnect = () => {
+  // Refresh device/Agent data too, so changed remote addresses take effect without a page reload.
+  stopConnections();
+  getDeviceById(route.params.deviceId);
 };
 const sendLogcat = () => {
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'logcat',
       level: logcatFilter.value.level,
@@ -542,7 +595,7 @@ const sendLogcat = () => {
   );
 };
 const getWifiList = () => {
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'wifiList',
     })
@@ -552,7 +605,7 @@ const clearLogcat = () => {
   logcatOutPut.value = [];
 };
 const stopLogcat = () => {
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'stopLogcat',
     })
@@ -589,7 +642,7 @@ const sendCmd = () => {
         )
       )
     );
-    terminalWebsocket.send(
+    sendIfOpen(terminalWebsocket,
       JSON.stringify({
         type: 'command',
         detail: cmdInput.value,
@@ -603,7 +656,7 @@ const clearCmd = () => {
 };
 const stopCmd = () => {
   cmdIsDone.value = true;
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'stopCmd',
     })
@@ -793,7 +846,7 @@ const websocketOnmessage = (message) => {
         JSON.parse(message.data).isEnable &&
         JSON.parse(message.data).port > 0
       ) {
-        remoteAdbUrl.value = `${agent.value.host}:${
+        remoteAdbUrl.value = `${new URL(endpoint).hostname}:${
           JSON.parse(message.data).port
         }`;
       }
@@ -905,7 +958,7 @@ const inputBoxStyle = ref({});
 const paste = ref('');
 const changeInputHandle = () => {
   if (inputValue.value) {
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'text',
         detail: inputValue.value,
@@ -915,7 +968,7 @@ const changeInputHandle = () => {
   }
 };
 const deleteInputHandle = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'text',
       detail: 'CODE_AC_BACK',
@@ -923,7 +976,7 @@ const deleteInputHandle = () => {
   );
 };
 const setPasteboard = (text) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'setPasteboard',
       detail: text,
@@ -934,14 +987,14 @@ const setPasteboard = (text) => {
   });
 };
 const getPasteboard = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'getPasteboard',
     })
   );
 };
 const enterInputHandle = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'text',
       detail: 'CODE_AC_ENTER',
@@ -950,7 +1003,7 @@ const enterInputHandle = () => {
 };
 const openDriver = () => {
   driverLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'openDriver',
@@ -959,7 +1012,7 @@ const openDriver = () => {
 };
 const closeDriver = () => {
   isDriverFinish.value = false;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'closeDriver',
@@ -1048,7 +1101,7 @@ const mouseup = (event) => {
   if (!isFixTouch) {
     if (isPress) {
       isPress = false;
-      websocket.send(
+      sendIfOpen(websocket,
         JSON.stringify({
           type: 'touch',
           detail: 'up\n',
@@ -1062,7 +1115,7 @@ const mouseup = (event) => {
     const { x, y } = getCurLocationForAdb();
     if (moveX === x && moveY === y) {
       if (!isLongPress) {
-        websocket.send(
+        sendIfOpen(websocket,
           JSON.stringify({
             type: 'debug',
             detail: 'tap',
@@ -1072,7 +1125,7 @@ const mouseup = (event) => {
         inputBox.value.focus();
       }
     } else {
-      websocket.send(
+      sendIfOpen(websocket,
         JSON.stringify({
           type: 'debug',
           detail: 'swipe',
@@ -1091,7 +1144,7 @@ const mouseleave = () => {
     isLongPress = false;
   } else if (isPress) {
     isPress = false;
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'touch',
         detail: 'up\n',
@@ -1104,7 +1157,7 @@ const mousedown = (event) => {
     // 安卓高版本
     const { x, y } = getCurLocation();
     isPress = true;
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'touch',
         detail: `down ${x} ${y}\n`,
@@ -1118,7 +1171,7 @@ const mousedown = (event) => {
     loop = setInterval(() => {
       time += 500;
       if (time >= 1000 && isLongPress === false) {
-        websocket.send(
+        sendIfOpen(websocket,
           JSON.stringify({
             type: 'debug',
             detail: 'longPress',
@@ -1137,7 +1190,7 @@ const mousemove = (event) => {
         mouseMoveTime++;
       } else {
         const { x, y } = getCurLocation();
-        websocket.send(
+        sendIfOpen(websocket,
           JSON.stringify({
             type: 'touch',
             detail: `move ${x} ${y}\n`,
@@ -1265,28 +1318,28 @@ const print = (data) => {
   }
 };
 const searchDevice = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'find',
     })
   );
 };
 const startProxy = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'proxy',
     })
   );
 };
 const installCert = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'installCert',
     })
   );
 };
 const openApp = (pkg) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'openApp',
@@ -1295,7 +1348,7 @@ const openApp = (pkg) => {
   );
 };
 const killApp = (pkg) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'killApp',
@@ -1311,7 +1364,7 @@ const refreshAppList = () => {
   ElMessage.success({
     message: $t('androidRemoteTS.loadIng'),
   });
-  terminalWebsocket.send(
+  sendIfOpen(terminalWebsocket,
     JSON.stringify({
       type: 'appList',
     })
@@ -1321,7 +1374,7 @@ const clearProxy = () => {
   ElMessage.success({
     message: $t('androidRemoteTS.messageTwo'),
   });
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'clearProxy',
     })
@@ -1331,7 +1384,7 @@ const uninstallApp = (pkg) => {
   ElMessage.success({
     message: $t('androidRemoteTS.startUninstall'),
   });
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'uninstallApp',
       detail: pkg,
@@ -1340,7 +1393,7 @@ const uninstallApp = (pkg) => {
 };
 const getEleScreen = (xpath) => {
   elementScreenLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'eleScreen',
@@ -1357,7 +1410,7 @@ const setStepLog = (data) => {
 const runStep = () => {
   debugLoading.value = true;
   activeTab2.value = 'log';
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'runStep',
@@ -1368,7 +1421,7 @@ const runStep = () => {
 };
 const checkLocation = (data) => {
   checkElementLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'checkLocation',
@@ -1380,7 +1433,7 @@ const checkLocation = (data) => {
 };
 const stopStep = () => {
   debugLoading.value = false;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'stopStep',
@@ -1391,7 +1444,7 @@ const stopStep = () => {
   );
 };
 const pressKey = (keyNum) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'keyEvent',
       detail: keyNum,
@@ -1399,7 +1452,7 @@ const pressKey = (keyNum) => {
   );
 };
 const batteryDisconnect = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'battery',
       detail: 0,
@@ -1407,7 +1460,7 @@ const batteryDisconnect = () => {
   );
 };
 const batteryReset = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'battery',
       detail: 1,
@@ -1431,7 +1484,7 @@ const changePic = (type) => {
       pic = 'fixed';
       break;
   }
-  screenWebsocket.send(
+  sendIfOpen(screenWebsocket,
     JSON.stringify({
       type: 'pic',
       detail: pic,
@@ -1460,7 +1513,7 @@ const pullResult = ref('');
 const pullFile = () => {
   pullResult.value = '';
   pullLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'pullFile',
       path: pullPath.value,
@@ -1473,7 +1526,7 @@ const pushPath = ref('');
 const pushLoading = ref(false);
 const pushFile = () => {
   pushLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'pushFile',
       file: upLoadFilePath.value,
@@ -1554,7 +1607,7 @@ const uploadScan = (content) => {
     });
 };
 const scan = (url) => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'scan',
       url,
@@ -1562,7 +1615,7 @@ const scan = (url) => {
   );
 };
 const sendText = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'text',
       detail: 'CODE_AC_CLEAN',
@@ -1570,14 +1623,14 @@ const sendText = () => {
   );
 };
 const startKeyboard = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'startKeyboard',
     })
   );
 };
 const stopKeyboard = () => {
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'stopKeyboard',
     })
@@ -1585,7 +1638,7 @@ const stopKeyboard = () => {
 };
 const install = (apk) => {
   if (apk.length > 0) {
-    websocket.send(
+    sendIfOpen(websocket,
       JSON.stringify({
         type: 'debug',
         detail: 'install',
@@ -1600,7 +1653,7 @@ const install = (apk) => {
 const getElement = () => {
   elementLoading.value = true;
   setImgData();
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'tree',
@@ -1612,7 +1665,7 @@ const getElement = () => {
 };
 const getPoco = (engine, port) => {
   pocoLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'debug',
       detail: 'poco',
@@ -1623,38 +1676,26 @@ const getPoco = (engine, port) => {
 };
 const getWebViewForward = () => {
   webViewLoading.value = true;
-  websocket.send(
+  sendIfOpen(websocket,
     JSON.stringify({
       type: 'forwardView',
     })
   );
 };
 const close = () => {
-  if (websocket !== null) {
-    websocket.close();
-    websocket = null;
-  }
-  if (screenWebsocket !== null) {
-    screenWebsocket.close();
-    screenWebsocket = null;
-    __Scrcpy && __Scrcpy.destroy();
-    __Scrcpy = null;
-  }
-  if (terminalWebsocket !== null) {
-    terminalWebsocket.close();
-    terminalWebsocket = null;
-  }
-  if (audioPlayer !== null) {
-    destroyAudio();
-  }
+  stopConnections();
   window.close();
 };
 onBeforeUnmount(() => {
-  close();
+  deviceRequestGeneration += 1;
+  stopConnections();
 });
 const getDeviceById = (id) => {
+  connectionError.value = '';
   loading.value = true;
+  const requestGeneration = ++deviceRequestGeneration;
   axios.get('/controller/devices', { params: { id } }).then((resp) => {
+    if (requestGeneration !== deviceRequestGeneration) return;
     if (resp.code === 2000) {
       device.value = resp.data;
       if (device.value.status !== 'ONLINE') {
@@ -1667,18 +1708,14 @@ const getDeviceById = (id) => {
       axios
         .get('/controller/agents', { params: { id: device.value.agentId } })
         .then((resp) => {
+          if (requestGeneration !== deviceRequestGeneration) return;
           if (resp.code === 2000) {
             agent.value = resp.data;
-            openSocket(
-              agent.value.host,
-              agent.value.port,
-              agent.value.secretKey,
-              device.value.udId
-            );
-          }
-        });
-    }
-  });
+            openSocket();
+          } else failConnection('无法获取 Agent 信息，请重试');
+        }).catch(() => { if (requestGeneration === deviceRequestGeneration) failConnection('获取 Agent 信息失败，请重试'); });
+    } else failConnection('无法获取设备信息，请重试');
+  }).catch(() => { if (requestGeneration === deviceRequestGeneration) failConnection('获取设备信息失败，请重试'); });
 };
 /**
  * 实时音频
@@ -1688,7 +1725,7 @@ const isConnectAudio = ref(false);
 const initAudioPlayer = () => {
   audioPlayer = new AudioProcessor({
     node: 'audio-player',
-    wsUrl: `ws://${agent.value.host}:${agent.value.port}/websockets/audio/${agent.value.secretKey}/${device.value.udId}`,
+    wsUrl: `${endpoint}/websockets/audio/${agent.value.secretKey}/${device.value.udId}`,
     onReady() {
       isConnectAudio.value = true;
     },
@@ -1847,7 +1884,11 @@ const checkAlive = () => {
     @close="close"
   />
   <div style="padding: 20px">
+    <el-alert v-if="connectionError" :title="connectionError" type="error" :closable="false" show-icon style="margin-bottom: 12px">
+      <el-button size="small" @click="reconnect">重新连接</el-button>
+    </el-alert>
     <el-row
+      :inert="!controlReady ? '' : null"
       :gutter="24"
       @mouseup="lineMouseup"
       @mouseleave="lineMouseleave"

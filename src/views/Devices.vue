@@ -1,4 +1,5 @@
 <script setup>
+import { normalizeAgentUrl } from './RemoteEmulator/AgentEndpoint.mjs';
 /*
  *   sonic-client-web  Front end of Sonic cloud real machine platform.
  *   Copyright (C) 2022 SonicCloudOrg
@@ -143,6 +144,7 @@ watch(dialogAgent, (newValue, oldValue) => {
     agent.value = {
       id: 0,
       name: '',
+      remoteUrl: '',
       highTemp: 45,
       highTempTime: 15,
       robotSecret: '',
@@ -154,6 +156,7 @@ watch(dialogAgent, (newValue, oldValue) => {
 const agent = ref({
   id: 0,
   name: '',
+  remoteUrl: '',
   highTemp: 45,
   highTempTime: 15,
   robotSecret: '',
@@ -169,7 +172,8 @@ const editAgent = async (
   robotType,
   robotToken,
   robotSecret,
-  alertRobotIds
+  alertRobotIds,
+  remoteUrl
 ) => {
   agent.value = {
     id,
@@ -180,6 +184,7 @@ const editAgent = async (
     robotToken,
     robotSecret,
     alertRobotIds,
+    remoteUrl: remoteUrl || '',
   };
   await openAgent();
 };
@@ -206,6 +211,10 @@ const copy = (value) => {
       message: $t('dialog.copy.fail'),
     });
   }
+};
+const validateRemoteUrl = (_rule, value, callback) => {
+  try { if (value?.trim()) normalizeAgentUrl(value); callback(); }
+  catch (error) { callback(error); }
 };
 const updateAgent = () => {
   updateAgentForm.value.validate((valid) => {
@@ -913,7 +922,8 @@ onUnmounted(() => {
                   scope.row.robotType,
                   scope.row.robotToken,
                   scope.row.robotSecret,
-                  scope.row.alertRobotIds
+                  scope.row.alertRobotIds,
+                  scope.row.remoteUrl
                 )
               "
             >
@@ -993,6 +1003,10 @@ onUnmounted(() => {
           </div>
         </template>
       </el-alert>
+      <el-form-item prop="remoteUrl" label="远程访问地址" :rules="[{ validator: validateRemoteUrl, trigger: 'blur' }]">
+        <el-input v-model="agent.remoteUrl" placeholder="ws://agent-name.tailnet.ts.net:7777" clearable />
+        <div style="color: #909399; line-height: 20px">按 Agent 配置。局域网优先直连，无法连接时使用此地址。支持 Tailscale MagicDNS；HTTPS 页面需填写 wss:// 地址。留空仅使用局域网。</div>
+      </el-form-item>
       <el-form-item prop="name" :label="$t('agent.edit.highTemp')">
         <el-slider
           v-model="agent.highTemp"
