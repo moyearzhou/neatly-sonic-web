@@ -73,7 +73,6 @@ import {
   InfoFilled,
 } from '@element-plus/icons';
 import { useI18n } from 'vue-i18n';
-import PackageList from '@/components/PackageList.vue';
 import PackageLibrary from '@/components/PackageLibrary.vue';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import PocoPane from '../../components/PocoPane.vue';
@@ -2008,7 +2007,7 @@ const checkAlive = () => {
             <el-tabs v-model="activeIntallTab" type="border-card" stretch>
               <el-tab-pane label="安装包库" name="library">
                 <el-select v-model="project" value-key="id" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
-                <PackageLibrary :project-id="project?.id" platform="iOS" :device-id="device.id" :disabled="!connectionReady || libraryInstalling" :revision="libraryRevision" @install="installLibraryPackage" />
+                <PackageLibrary v-if="activeIntallTab === 'library'" :project-id="project?.id" platform="iOS" :device-id="device.id" :disabled="!connectionReady || libraryInstalling" :revision="libraryRevision" @install="installLibraryPackage" />
               </el-tab-pane>
               <el-tab-pane name="pushInstallPane">
                 <template #label>
@@ -2095,12 +2094,7 @@ const checkAlive = () => {
                 </el-select>
 
                 <div v-if="project !== null">
-                  <package-list
-                    v-if="project !== null"
-                    :project-id="project['id']"
-                    platform-type="iOS"
-                    @select-package="selectPackage"
-                  ></package-list>
+                  <PackageLibrary v-if="activeIntallTab === 'linkInstallPane'" :project-id="project?.id" platform="iOS" :device-id="device.id" :disabled="!connectionReady || libraryInstalling" :revision="libraryRevision" jenkins-only @install="installLibraryPackage" />
                 </div>
                 <div v-else>
                   <el-card style="height: 100%; margin-top: 20px">

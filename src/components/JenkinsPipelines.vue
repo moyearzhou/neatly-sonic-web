@@ -2,6 +2,7 @@
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from '@/http/axios';
+import JenkinsJobPicker from './JenkinsJobPicker.vue';
 import {
   newPipeline,
   defaultPatterns,
@@ -16,6 +17,7 @@ const rows = ref([]),
   error = ref(''),
   dialog = ref(false),
   buildDialog = ref(false),
+  pickerDialog = ref(false),
   builds = ref([]),
   selected = ref(null),
   form = ref(newPipeline(props.projectId));
@@ -58,10 +60,17 @@ async function edit(row) {
     if (r.code !== 2000) throw new Error(r.message);
     connections.value = r.data;
     form.value = row ? { ...row } : newPipeline(props.projectId);
+    pickerDialog.value = false;
     dialog.value = true;
   } catch (e) {
     error.value = e.message;
   }
+}
+function jobPicked(item) {
+  form.value.jobPath = item.jobPath;
+  form.value.branch = item.branch;
+  if (!form.value.name) form.value.name = item.name;
+  pickerDialog.value = false;
 }
 function platformChanged() {
   form.value.artifactPattern = defaultPatterns[form.value.platform];
@@ -90,7 +99,7 @@ async function sync(row, number) {
     });
     if (r.code !== 2000) throw new Error(r.message);
     buildDialog.value = false;
-    ElMessage.success('已提交同步任务，安装包会保存到本项目包库');
+    ElMessage.success('已提交同步任务，构建信息会展示到本项目包库，使用时下载');
     await load();
   } catch (e) {
     error.value = e.message;
@@ -159,7 +168,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="pipeline-panel">
     <el-alert
-      title="同步 Jenkins 已成功构建的归档安装包到本项目，不触发构建、不自动安装设备。"
+      title="同步 Jenkins 成功构建的安装包信息；安装或下载时才拉取文件并缓存。"
       type="info"
       :closable="false"
     />
@@ -219,7 +228,7 @@ onBeforeUnmount(() => {
             type="primary"
             :disabled="busy || row.syncState === 'RUNNING'"
             @click="sync(row)"
-            >同步最新成功包</el-button
+            >同步最新构建信息</el-button
           ><el-button
             type="text"
             :disabled="busy || row.syncState === 'RUNNING'"
@@ -258,6 +267,11 @@ onBeforeUnmount(() => {
             v-model="form.connectionId"
             placeholder="先在后台配置 Jenkins"
             style="width: 100%"
+            @change="
+              form.jobPath = '';
+              form.branch = '';
+              pickerDialog = false;
+            "
             ><el-option
               v-for="item in connections"
               :key="item.id"
@@ -268,7 +282,14 @@ onBeforeUnmount(() => {
           ><el-input
             v-model="form.jobPath"
             placeholder="例如：ZotPaper-Android 或 folder/jobName，不填 URL"
-        /></el-form-item>
+          />
+          <el-button
+            type="text"
+            :disabled="!form.connectionId"
+            @click="pickerDialog = true"
+            >从 Jenkins 选择</el-button
+          >
+        </el-form-item>
         <el-form-item label="多分支流水线"
           ><el-input
             v-model="form.branch"
@@ -301,7 +322,7 @@ onBeforeUnmount(() => {
       </el-form>
       <p class="hint">
         Jenkins 须通过 archiveArtifacts 归档 APK / IPA /
-        HAP。每次最多匹配10个包，单包上限512MiB。首次同步最新成功构建；可在历史构建中选择旧版本。
+        HAP。每次最多登记10个包，单包下载上限512MiB。同步只登记信息，不下载文件；首次安装或下载时缓存。可在历史构建中选择旧版本。
       </p>
       <template #footer
         ><el-button :disabled="busy" @click="dialog = false">取消</el-button
@@ -310,6 +331,12 @@ onBeforeUnmount(() => {
         ></template
       >
     </el-dialog>
+    <JenkinsJobPicker
+      v-if="pickerDialog && dialog"
+      :connection-id="form.connectionId"
+      @close="pickerDialog = false"
+      @select="jobPicked"
+    />
     <el-dialog v-model="buildDialog" title="选择历史成功构建" width="620px">
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <el-table :data="builds"

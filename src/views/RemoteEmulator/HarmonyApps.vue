@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled, Box } from '@element-plus/icons';
 import { useStore } from 'vuex';
-import PackageList from '@/components/PackageList.vue';
 import PackageLibrary from '@/components/PackageLibrary.vue';
 import axios from '@/http/axios';
 import { fetchHap } from './HarmonyPackage.mjs';
@@ -218,7 +217,7 @@ onBeforeUnmount(() => {
     <el-tabs v-model="installTab" type="border-card" stretch class="install-tabs">
       <el-tab-pane name="library" label="安装包库">
         <el-select v-model="project" value-key="id" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
-        <PackageLibrary :project-id="project?.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" @install="installLibraryPackage" />
+        <PackageLibrary v-if="installTab === 'library'" :project-id="project?.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" @install="installLibraryPackage" />
       </el-tab-pane>
       <el-tab-pane name="upload" :label="t('androidRemoteTS.code.pushInstall')">
         <div class="upload-area">
@@ -259,8 +258,7 @@ onBeforeUnmount(() => {
         ><span class="upload-tip">{{ t('androidRemoteTS.code.associatedProject') }}</span
         ><el-select v-model="project" value-key="id" size="mini" :disabled="disabled" :placeholder="t('androidRemoteTS.code.chooseProject')"
           ><el-option v-for="item in store.state.projectList" :key="item.id" :value="item" :label="item.projectName" /></el-select
-        ><PackageList v-if="project" :project-id="project.id" platform-type="Harmony" @select-package="installRemote"
-      /></el-tab-pane>
+        ><PackageLibrary v-if="project && installTab === 'ci'" :project-id="project.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" jenkins-only @install="installLibraryPackage" /></el-tab-pane>
     </el-tabs>
     <el-alert v-if="error" class="operation-error" :title="error" type="error" :closable="false" />
     <el-card shadow="hover" class="apps-table-card">

@@ -9,6 +9,7 @@ import {
   fileSize,
   packageFile,
   jobLabels,
+  downloadProgressText,
 } from './PackageLibrary.mjs';
 const props = defineProps({
   projectId: Number,
@@ -17,6 +18,7 @@ const props = defineProps({
   currentDevice: Boolean,
   disabled: Boolean,
   revision: Number,
+  jenkinsOnly: Boolean,
 });
 const emit = defineEmits(['install']);
 const selectedPlatform = ref(props.platform || 'Android');
@@ -27,7 +29,8 @@ const rows = ref([]),
   loading = ref(false),
   uploading = ref(false),
   progress = ref(0),
-  error = ref('');
+  error = ref(''),
+  preparing = ref(null);
 const input = ref(null),
   selected = ref(null),
   deviceDialog = ref(false),
@@ -40,6 +43,7 @@ const accept = computed(() => platforms[selectedPlatform.value].accept);
 let requestRevision = 0,
   polling,
   searchTimer,
+  downloadTimer,
   disposed = false;
 async function load() {
   const revision = ++requestRevision;
@@ -57,6 +61,7 @@ async function load() {
         projectId: props.projectId,
         platform: selectedPlatform.value,
         query: query.value,
+        jenkinsOnly: props.jenkinsOnly,
         page: page.value,
         pageSize: 8,
       },
@@ -135,6 +140,7 @@ async function remove(row) {
 }
 async function download(row) {
   try {
+    await prepare(row);
     const file = await packageFile(row);
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -146,8 +152,46 @@ async function download(row) {
     error.value = e.message;
   }
 }
-function installHere(row) {
-  if (!props.disabled) emit('install', row);
+async function prepare(row) {
+  if (row.cached !== false) return row;
+  if (preparing.value) throw new Error('已有安装包正在准备，请稍后');
+  preparing.value = row.id;
+  error.value = '';
+  try {
+    const r = await axios.post('/controller/packageLibrary/prepare', null, {
+      params: { id: row.id },
+    });
+    if (r.code !== 2000) throw new Error(r.message);
+    let prepared = r.data;
+    Object.assign(row, prepared);
+    const deadline = Date.now() + 12 * 60 * 1000;
+    while (!prepared.cached) {
+      if (prepared.cacheState === 'FAILED')
+        throw new Error(prepared.cacheError || '安装包下载失败，请重试');
+      if (Date.now() > deadline || disposed)
+        throw new Error('等待下载超时，请刷新后重试');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const status = await axios.get('/controller/packageLibrary/status', {
+        params: { id: row.id },
+      });
+      if (status.code !== 2000) throw new Error(status.message);
+      prepared = status.data;
+      Object.assign(row, prepared);
+    }
+    if (disposed) throw new Error('页面已切换，请在当前页面继续操作');
+    Object.assign(row, prepared);
+    return row;
+  } finally {
+    preparing.value = null;
+  }
+}
+async function installHere(row) {
+  if (props.disabled) return;
+  try {
+    emit('install', await prepare(row));
+  } catch (e) {
+    error.value = e.message;
+  }
 }
 async function chooseDevices(row) {
   selected.value = row;
@@ -168,6 +212,7 @@ async function chooseDevices(row) {
 async function installDevices() {
   submitting.value = true;
   try {
+    await prepare(selected.value);
     const response = await axios.post(
       `/controller/packageLibrary/install?id=${selected.value.id}`,
       deviceIds.value
@@ -185,6 +230,7 @@ async function installDevices() {
 async function retryJob(job) {
   submitting.value = true;
   try {
+    await prepare(selected.value);
     const response = await axios.post(
       `/controller/packageLibrary/install?id=${selected.value.id}`,
       [job.deviceId]
@@ -233,7 +279,7 @@ watch(query, () => {
   }, 250);
 });
 watch(
-  () => [props.projectId, props.platform, props.revision],
+  () => [props.projectId, props.platform, props.revision, props.jenkinsOnly],
   () => {
     selectedPlatform.value = props.platform || selectedPlatform.value;
     page.value = 1;
@@ -245,11 +291,27 @@ function switchPlatform() {
   page.value = 1;
   load();
 }
+// Reopening a tab during a server-side download must resume observing it without restarting it.
+downloadTimer = setInterval(async () => {
+  for (const row of rows.value.filter(
+    (item) => item.cacheState === 'DOWNLOADING'
+  )) {
+    try {
+      const status = await axios.get('/controller/packageLibrary/status', {
+        params: { id: row.id },
+      });
+      if (!disposed && status.code === 2000) Object.assign(row, status.data);
+    } catch {
+      /* The next poll or explicit refresh retries observation only. */
+    }
+  }
+}, 1500);
 onBeforeUnmount(() => {
   disposed = true;
   requestRevision++;
   clearInterval(polling);
   clearTimeout(searchTimer);
+  clearInterval(downloadTimer);
 });
 defineExpose({ refresh: load });
 </script>
@@ -274,7 +336,8 @@ defineExpose({ refresh: load });
           /><el-radio-button label="Harmony">鸿蒙</el-radio-button>
         </el-radio-group>
         <strong v-else
-          >{{ platform === 'Harmony' ? '鸿蒙' : platform }} 安装包库</strong
+          >{{ platform === 'Harmony' ? '鸿蒙' : platform }}
+          {{ jenkinsOnly ? 'Jenkins 构建产物' : '安装包库' }}</strong
         >
         <el-input
           v-model="query"
@@ -294,9 +357,17 @@ defineExpose({ refresh: load });
         :closable="false"
         style="margin-bottom: 12px"
       />
+      <el-alert
+        v-if="preparing"
+        title="首次使用：正在从 Jenkins 下载并解析安装包，完成后继续操作，后续复用缓存。"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+      />
       <input ref="input" type="file" :accept="accept" hidden @change="upload" />
       <div v-loading="loading" class="package-grid">
         <button
+          v-if="!jenkinsOnly"
           class="upload-card"
           :disabled="uploading"
           @click="input.click()"
@@ -321,13 +392,51 @@ defineExpose({ refresh: load });
               row.appName || row.filename
             }}</strong>
             <div class="card-actions">
-              <el-button type="text" title="下载安装包" @click="download(row)"
+              <el-button
+                type="text"
+                title="下载安装包"
+                :disabled="!!preparing"
+                @click="download(row)"
                 ><el-icon><Download /></el-icon
               ></el-button>
-              <el-button type="text" title="删除此版本" @click="remove(row)"
+              <el-button
+                type="text"
+                title="删除此版本"
+                :disabled="row.cacheState === 'DOWNLOADING'"
+                @click="remove(row)"
                 ><el-icon><Delete /></el-icon
               ></el-button>
             </div>
+          </div>
+          <el-tag v-if="row.cached === false" size="small" type="info">{{
+            preparing === row.id || row.cacheState === 'DOWNLOADING'
+              ? '正在下载并解析…'
+              : row.cacheState === 'FAILED'
+              ? '下载失败，可重试'
+              : '按需下载 · 尚未缓存'
+          }}</el-tag>
+          <div v-if="row.cacheState === 'FAILED'" class="hint">
+            {{ row.cacheError }}
+          </div>
+          <div v-if="jenkinsOnly" class="hint">
+            <div v-for="source in row.jenkinsSources" :key="source.id">
+              {{ source.pipelineName }} · #{{ source.buildNumber
+              }}{{ source.branch ? ` · ${source.branch}` : '' }}
+            </div>
+            <span v-if="row.cached">已保存到安装包库</span>
+          </div>
+          <div
+            v-if="
+              row.downloadProgress && !row.cached && row.cacheState !== 'FAILED'
+            "
+            class="download-progress"
+            role="status"
+          >
+            <el-progress
+              :percentage="row.downloadProgress.percent || 0"
+              :show-text="row.downloadProgress.percent != null"
+            />
+            <small>{{ downloadProgressText(row.downloadProgress) }}</small>
           </div>
           <div class="package-summary">
             <div
@@ -346,10 +455,17 @@ defineExpose({ refresh: load });
             </div>
             <div class="package-fields">
               <div :title="row.bundleId || ''">
-                <span>包名</span> {{ row.bundleId || '未知' }}
+                <span>包名</span>
+                {{
+                  row.bundleId || (row.cached === false ? '下载后解析' : '未知')
+                }}
               </div>
               <div>
-                <span>版本</span> {{ row.versionName || '未知' }}
+                <span>版本</span>
+                {{
+                  row.versionName ||
+                  (row.cached === false ? '下载后解析' : '未知')
+                }}
                 <small v-if="row.versionCode">({{ row.versionCode }})</small>
               </div>
               <div><span>应用类型</span> {{ row.packageType }}</div>
@@ -401,11 +517,14 @@ defineExpose({ refresh: load });
               v-if="deviceId || currentDevice"
               size="mini"
               type="primary"
-              :disabled="disabled"
+              :disabled="disabled || !!preparing"
               @click="installHere(row)"
               >安装到当前设备</el-button
             >
-            <el-button size="mini" @click="chooseDevices(row)"
+            <el-button
+              size="mini"
+              :disabled="!!preparing"
+              @click="chooseDevices(row)"
               ><el-icon><Cellphone /></el-icon> 选择设备安装</el-button
             >
             <el-button type="text" size="mini" @click="showJobs(row)"
@@ -415,7 +534,11 @@ defineExpose({ refresh: load });
         </article>
       </div>
       <div v-if="!loading && !rows.length" class="library-empty">
-        暂无历史安装包，上传一次后可在不同设备复用
+        {{
+          jenkinsOnly
+            ? '暂无 Jenkins 构建产物，请在项目安装包页面配置流水线并同步构建信息'
+            : '暂无已保存安装包，可本地上传或在持续集成管理安装中下载保存'
+        }}
       </div>
       <el-pagination
         v-if="total > 8"
@@ -515,6 +638,16 @@ defineExpose({ refresh: load });
   </div>
 </template>
 <style scoped>
+.download-progress {
+  margin: 10px 0;
+  color: #909399;
+}
+.hint {
+  color: #909399;
+  font-size: 12px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
 .library-toolbar {
   display: flex;
   gap: 12px;

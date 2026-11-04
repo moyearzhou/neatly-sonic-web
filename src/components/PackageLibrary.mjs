@@ -35,3 +35,12 @@ export const jobLabels = {
   SUCCESS: '安装成功',
   FAILED: '安装失败',
 };
+
+export function downloadProgressText(progress) {
+  if (progress.stage === 'QUEUED') return '等待下载…';
+  if (progress.stage === 'PARSING') return '文件下载完成，正在解析并保存…';
+  const bytes = fileSize(progress.downloadedBytes);
+  const total =
+    progress.totalBytes > 0 ? fileSize(progress.totalBytes) : '总大小未知';
+  return `${bytes} / ${total} · ${fileSize(progress.bytesPerSecond || 0)}/s`;
+}
