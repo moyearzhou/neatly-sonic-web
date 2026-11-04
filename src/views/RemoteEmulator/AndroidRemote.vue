@@ -36,6 +36,8 @@ import StepLog from '@/components/StepLog.vue';
 import ElementUpdate from '@/components/ElementUpdate.vue';
 import Pageable from '@/components/Pageable.vue';
 import PackageLibrary from '@/components/PackageLibrary.vue';
+import RemoteFullscreen from '@/components/RemoteFullscreen.vue';
+import { frameRect, withinFrame } from './RemoteFullscreen.mjs';
 import defaultLogo from '@/assets/logo.png';
 import {
   VideoPause,
@@ -1026,32 +1028,32 @@ const closeDriver = () => {
     message: $t('androidRemoteTS.code.closeDriverMessage'),
   });
 };
-const getCurLocation = () => {
+const getCurLocation = (event) => {
   let x;
   let y;
   let _x;
   let _y;
   const canvas = touchWrapper;
-  const rect = canvas.getBoundingClientRect();
+  const rect = frameRect(canvas, document.fullscreenElement);
   if (directionStatus.value != 0 && directionStatus.value != 180) {
     // 左右旋转
     _x = parseInt(
-      (event.clientY - rect.top) * (imgWidth / canvas.clientHeight)
+      (event.clientY - rect.top) * (imgWidth / rect.height)
     );
     //
     _y = parseInt(
-      (event.clientX - rect.left) * (imgHeight / canvas.clientWidth)
+      (event.clientX - rect.left) * (imgHeight / rect.width)
     );
     x = directionStatus.value == 90 ? imgWidth - _x : _x - imgWidth * 3;
     y = directionStatus.value == 90 ? _y : -_y;
   } else {
     _x = parseInt(
-      (event.clientX - rect.left) * (imgWidth / canvas.clientWidth)
+      (event.clientX - rect.left) * (imgWidth / rect.width)
     );
     x = directionStatus.value == 180 ? imgWidth - _x : _x;
     //
     _y = parseInt(
-      (event.clientY - rect.top) * (imgHeight / canvas.clientHeight)
+      (event.clientY - rect.top) * (imgHeight / rect.height)
     );
     y = directionStatus.value == 180 ? imgHeight - _y : _y;
   }
@@ -1064,31 +1066,31 @@ const getCurLocation = () => {
     y,
   };
 };
-const getCurLocationForAdb = () => {
+const getCurLocationForAdb = (event) => {
   let x;
   let y;
   let _x;
   let _y;
   const canvas = touchWrapper;
-  const rect = canvas.getBoundingClientRect();
+  const rect = frameRect(canvas, document.fullscreenElement);
   if (directionStatus.value != 0 && directionStatus.value != 180) {
     // 左右旋转
     _x = parseInt(
-      (event.clientY - rect.top) * (imgWidth / canvas.clientHeight)
+      (event.clientY - rect.top) * (imgWidth / rect.height)
     );
     _y = parseInt(
-      (event.clientX - rect.left) * (imgHeight / canvas.clientWidth)
+      (event.clientX - rect.left) * (imgHeight / rect.width)
     );
     x = _y;
     y = _x;
   } else {
     _x = parseInt(
-      (event.clientX - rect.left) * (imgWidth / canvas.clientWidth)
+      (event.clientX - rect.left) * (imgWidth / rect.width)
     );
     x = directionStatus.value == 180 ? imgWidth - _x : _x;
     //
     _y = parseInt(
-      (event.clientY - rect.top) * (imgHeight / canvas.clientHeight)
+      (event.clientY - rect.top) * (imgHeight / rect.height)
     );
     y = directionStatus.value == 180 ? imgHeight - _y : _y;
   }
@@ -1102,6 +1104,10 @@ const getCurLocationForAdb = () => {
   };
 };
 const mouseup = (event) => {
+  if (document.fullscreenElement === touchWrapper && !withinFrame(event, frameRect(touchWrapper, document.fullscreenElement))) {
+    mouseleave();
+    return;
+  }
   if (!isFixTouch) {
     if (isPress) {
       isPress = false;
@@ -1116,7 +1122,7 @@ const mouseup = (event) => {
   } else {
     clearInterval(loop);
     time = 0;
-    const { x, y } = getCurLocationForAdb();
+    const { x, y } = getCurLocationForAdb(event);
     if (moveX === x && moveY === y) {
       if (!isLongPress) {
         sendIfOpen(websocket,
@@ -1157,9 +1163,10 @@ const mouseleave = () => {
   }
 };
 const mousedown = (event) => {
+  if (!withinFrame(event, frameRect(touchWrapper, document.fullscreenElement))) return;
   if (!isFixTouch) {
     // 安卓高版本
-    const { x, y } = getCurLocation();
+    const { x, y } = getCurLocation(event);
     isPress = true;
     sendIfOpen(websocket,
       JSON.stringify({
@@ -1168,7 +1175,7 @@ const mousedown = (event) => {
       })
     );
   } else {
-    const { x, y } = getCurLocationForAdb();
+    const { x, y } = getCurLocationForAdb(event);
     moveX = x;
     moveY = y;
     clearInterval(loop);
@@ -1188,12 +1195,13 @@ const mousedown = (event) => {
   }
 };
 const mousemove = (event) => {
+  if (!withinFrame(event, frameRect(touchWrapper, document.fullscreenElement))) return;
   if (!isFixTouch) {
     if (isPress) {
       if (mouseMoveTime < 1) {
         mouseMoveTime++;
       } else {
-        const { x, y } = getCurLocation();
+        const { x, y } = getCurLocation(event);
         sendIfOpen(websocket,
           JSON.stringify({
             type: 'touch',
@@ -2004,6 +2012,7 @@ const checkAlive = () => {
               <video
                 v-show="screenMode == 'Scrcpy'"
                 id="scrcpy-video"
+                class="remote-screen"
                 style="display: inline-block; min-height: 100%"
                 :style="canvasRectInfo"
                 autoplay
@@ -2016,6 +2025,7 @@ const checkAlive = () => {
               <canvas
                 v-show="screenMode != 'Scrcpy'"
                 id="canvas"
+                class="remote-screen"
                 style="display: inline-block"
                 :style="canvasRectInfo"
                 @mouseup="mouseup"
@@ -2069,6 +2079,7 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div style="position: absolute; right: 5px; top: 10px">
+            <div><RemoteFullscreen :target-id="screenMode === 'Scrcpy' ? 'scrcpy-video' : 'canvas'" :disabled="!controlReady || loading" /></div>
             <el-tooltip
               :enterable="false"
               effect="dark"

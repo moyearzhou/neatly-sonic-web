@@ -42,7 +42,6 @@ import defaultLogo from '@/assets/logo.png';
 import {
   Location,
   Place,
-  FullScreen,
   Download,
   Search,
   SwitchButton,
@@ -74,6 +73,8 @@ import {
 } from '@element-plus/icons';
 import { useI18n } from 'vue-i18n';
 import PackageLibrary from '@/components/PackageLibrary.vue';
+import RemoteFullscreen from '@/components/RemoteFullscreen.vue';
+import { frameRect, withinFrame } from './RemoteFullscreen.mjs';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import PocoPane from '../../components/PocoPane.vue';
 import IOSPerf from '../../components/IOSPerf.vue';
@@ -1001,7 +1002,7 @@ const mouseup = (event) => {
   const duration = Math.round(performance.now() - pointerDown.startedAt);
   pointerDown = null;
   const iosCap = document.getElementById('iosCap');
-  const rect = iosCap.getBoundingClientRect();
+  const rect = frameRect(iosCap, document.fullscreenElement);
   const { x, y } = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
   inputBoxStyle.value = {
     left: `${event.clientX - rect.left}px`,
@@ -1038,10 +1039,12 @@ const mouseleave = () => {
   isLongPress = false;
 };
 const mousedown = (event) => {
+  const surface = document.getElementById('iosCap');
+  if (!withinFrame(event, frameRect(surface, document.fullscreenElement))) return;
   pointerDown = { clientX: event.clientX, clientY: event.clientY, startedAt: performance.now() };
   time = 0;
   const iosCap = document.getElementById('iosCap');
-  const rect = iosCap.getBoundingClientRect();
+  const rect = frameRect(iosCap, document.fullscreenElement);
   const point = mapIosPointer(event, rect, iosCap, imgWidth, imgHeight, location.value);
   moveX = point.x;
   moveY = point.y;
@@ -1569,6 +1572,7 @@ const checkAlive = () => {
               />
               <canvas
                 id="iosCap"
+                class="remote-screen"
                 :style="canvasRectInfo"
                 style="display: inline-block"
                 @mouseup="mouseup"
@@ -1590,6 +1594,7 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div style="position: absolute; right: 5px; top: 10px">
+            <div><RemoteFullscreen :target-id="'iosCap'" :disabled="!connectionReady || loading" /></div>
             <el-tooltip
               :enterable="false"
               effect="dark"
