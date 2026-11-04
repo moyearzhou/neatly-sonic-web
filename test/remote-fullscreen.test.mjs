@@ -39,3 +39,21 @@ test('fullscreen landscape video excludes top bars and normal layout stays uncha
   });
   assert.equal(frameRect(video, null), original);
 });
+
+test('fullscreen stage keeps video letterbox mapping while nested input stays in the stage', () => {
+  const video = {
+    videoWidth: 400,
+    videoHeight: 800,
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width: 1200,
+      height: 800,
+    }),
+  };
+  const stage = { contains: (node) => node === video };
+  const rect = frameRect(video, stage);
+  assert.deepEqual(rect, { left: 400, top: 0, width: 400, height: 800 });
+  assert.equal(withinFrame({ clientX: 100, clientY: 400 }, rect), false);
+  assert.equal(withinFrame({ clientX: 600, clientY: 400 }, rect), true);
+});

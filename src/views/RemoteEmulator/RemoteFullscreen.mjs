@@ -1,6 +1,7 @@
 export function frameRect(element, fullscreenElement) {
   const rect = element.getBoundingClientRect();
-  if (fullscreenElement !== element) return rect;
+  if (fullscreenElement !== element && !fullscreenElement?.contains(element))
+    return rect;
   const width = element.videoWidth || element.width;
   const height = element.videoHeight || element.height;
   if (!width || !height) return rect;

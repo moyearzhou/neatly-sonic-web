@@ -37,7 +37,8 @@ async function fullscreen() {
 </template>
 <style>
 /* Fullscreen must override inline dimensions supplied by the split-pane layout. */
-.remote-screen:fullscreen {
+.remote-screen:fullscreen,
+.remote-screen-stage:fullscreen {
   width: 100vw !important;
   height: 100vh !important;
   min-height: 0 !important;
@@ -47,5 +48,18 @@ async function fullscreen() {
   background: #000;
   border: 0;
   border-radius: 0;
+}
+/* Fullscreen the stage, never <video>: native media fullscreen consumes remote input. */
+.remote-screen-stage:fullscreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.remote-screen-stage:fullscreen > .remote-screen {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  object-fit: contain;
+  background: #000;
 }
 </style>

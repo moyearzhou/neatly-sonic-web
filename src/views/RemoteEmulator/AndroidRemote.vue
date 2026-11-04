@@ -1104,7 +1104,7 @@ const getCurLocationForAdb = (event) => {
   };
 };
 const mouseup = (event) => {
-  if (document.fullscreenElement === touchWrapper && !withinFrame(event, frameRect(touchWrapper, document.fullscreenElement))) {
+  if (document.fullscreenElement?.contains(touchWrapper) && !withinFrame(event, frameRect(touchWrapper, document.fullscreenElement))) {
     mouseleave();
     return;
   }
@@ -1998,7 +1998,7 @@ const checkAlive = () => {
             </div>
           </template>
           <div style="margin-right: 40px; text-align: center">
-            <div>
+            <div id="android-screen-stage" class="remote-screen-stage">
               <input
                 ref="inputBox"
                 v-model="inputValue"
@@ -2017,6 +2017,12 @@ const checkAlive = () => {
                 :style="canvasRectInfo"
                 autoplay
                 muted
+                playsinline
+                :controls="false"
+                disablepictureinpicture
+                controlslist="nofullscreen nodownload noremoteplayback"
+                @click.prevent
+                @dblclick.prevent
                 @mouseup="mouseup"
                 @mousemove="mousemove"
                 @mousedown="mousedown"
@@ -2079,7 +2085,7 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div style="position: absolute; right: 5px; top: 10px">
-            <div><RemoteFullscreen :target-id="screenMode === 'Scrcpy' ? 'scrcpy-video' : 'canvas'" :disabled="!controlReady || loading" /></div>
+            <div><RemoteFullscreen target-id="android-screen-stage" :disabled="!controlReady || loading" /></div>
             <el-tooltip
               :enterable="false"
               effect="dark"
