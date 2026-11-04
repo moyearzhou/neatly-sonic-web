@@ -8,6 +8,8 @@ import jenkins from '../assets/img/jenkins.png';
 import axios from '../http/axios';
 import Pageable from '../components/Pageable.vue';
 import PackageLibrary from '../components/PackageLibrary.vue';
+import JenkinsPipelines from '../components/JenkinsPipelines.vue';
+const libraryRevision = ref(0);
 const packageTab = ref('library');
 
 const { t: $t } = useI18n();
@@ -73,7 +75,8 @@ onMounted(() => {
 
 <template>
   <el-tabs v-model="packageTab">
-    <el-tab-pane label="安装包库" name="library"><PackageLibrary :project-id="Number(route.params.projectId)" /></el-tab-pane>
+    <el-tab-pane label="安装包库" name="library"><PackageLibrary :project-id="Number(route.params.projectId)" :revision="libraryRevision" /></el-tab-pane>
+    <el-tab-pane label="流水线配置" name="pipelines" lazy><JenkinsPipelines :project-id="Number(route.params.projectId)" @synced="libraryRevision++" /></el-tab-pane>
     <el-tab-pane label="持续集成记录" name="ci">
   <a
     style="float: right; margin-bottom: 20px"

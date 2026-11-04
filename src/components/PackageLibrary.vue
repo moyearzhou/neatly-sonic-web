@@ -368,6 +368,26 @@ defineExpose({ refresh: load });
                   </p>
                   <p><span>构建号</span>{{ row.versionCode || '未知' }}</p>
                   <p class="detail-filename">{{ row.filename }}</p>
+                  <div
+                    v-for="source in row.jenkinsSources"
+                    :key="source.id"
+                    class="jenkins-source"
+                  >
+                    <p>
+                      Jenkins · {{ source.pipelineName }} #{{
+                        source.buildNumber
+                      }}
+                    </p>
+                    <p v-if="source.branch">分支：{{ source.branch }}</p>
+                    <p>
+                      <a
+                        :href="source.buildUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >查看构建</a
+                      >
+                    </p>
+                  </div>
                   <p v-if="row.parseWarning">{{ row.parseWarning }}</p>
                 </div>
                 <template #reference

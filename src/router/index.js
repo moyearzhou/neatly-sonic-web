@@ -202,6 +202,12 @@ const getRoutes = () => [
         meta: { title: $tc('routes.sysJobs') },
       },
       {
+        path: 'Jenkins',
+        name: 'JenkinsSettings',
+        component: () => import('../views/Setting/Jenkins.vue'),
+        meta: { title: 'Jenkins 集成配置' },
+      },
+      {
         path: 'RemoteSettings',
         name: 'RemoteSettings',
         component: () => import('../views/Setting/RemoteSettings.vue'),

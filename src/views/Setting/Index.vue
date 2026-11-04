@@ -65,6 +65,7 @@ onMounted(() => {
             <i class="el-icon-time"></i
             >{{ $t('settingIndexTS.center.scheduled') }}
           </el-menu-item>
+          <el-menu-item :index="'/Setting/Jenkins'">Jenkins 集成配置</el-menu-item>
           <el-menu-item :index="'/Setting/RemoteSettings'">
             <i class="el-icon-mobile-phone"></i
             >{{ $t('settingIndexTS.center.remoteSettings') }}
