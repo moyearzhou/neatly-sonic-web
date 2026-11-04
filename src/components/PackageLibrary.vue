@@ -17,6 +17,7 @@ const props = defineProps({
   deviceId: Number,
   currentDevice: Boolean,
   disabled: Boolean,
+  installing: Boolean,
   revision: Number,
   jenkinsOnly: Boolean,
 });
@@ -186,7 +187,7 @@ async function prepare(row) {
   }
 }
 async function installHere(row) {
-  if (props.disabled) return;
+  if (props.disabled || props.installing) return;
   try {
     emit('install', await prepare(row));
   } catch (e) {
@@ -364,6 +365,14 @@ defineExpose({ refresh: load });
         :closable="false"
         style="margin-bottom: 12px"
       />
+      <el-alert
+        v-if="installing"
+        title="正在安装到当前设备，请等待设备返回安装结果。安装完成后按钮会自动恢复。"
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+      />
       <input ref="input" type="file" :accept="accept" hidden @change="upload" />
       <div v-loading="loading" class="package-grid">
         <button
@@ -517,9 +526,10 @@ defineExpose({ refresh: load });
               v-if="deviceId || currentDevice"
               size="mini"
               type="primary"
-              :disabled="disabled || !!preparing"
+              :disabled="disabled || installing || !!preparing"
+              :loading="installing"
               @click="installHere(row)"
-              >安装到当前设备</el-button
+              >{{ installing ? '安装中…' : '安装到当前设备' }}</el-button
             >
             <el-button
               size="mini"
