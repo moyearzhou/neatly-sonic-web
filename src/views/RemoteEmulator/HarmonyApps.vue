@@ -1,11 +1,12 @@
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled, Box } from '@element-plus/icons';
 import { useStore } from 'vuex';
 import PackageLibrary from '@/components/PackageLibrary.vue';
 import axios from '@/http/axios';
+import { loadHarmonyProjects } from './HarmonyProjects.mjs';
 import { fetchHap } from './HarmonyPackage.mjs';
 import Pageable from '@/components/Pageable.vue';
 import { createAppMetadataLoader } from './HarmonyAppMetadata.mjs';
@@ -28,6 +29,24 @@ const apps = ref([]),
 const store = useStore(),
   project = ref(null),
   installUrl = ref('');
+const projectsLoading = ref(false), projectError = ref('');
+let projectsDisposed = false;
+async function loadProjects() {
+  if (projectsLoading.value) return;
+  projectsLoading.value = true;
+  projectError.value = '';
+  try {
+    const result = await loadHarmonyProjects(axios, project.value?.id || store.state.project?.id, () => !projectsDisposed);
+    if (!result) return;
+    store.commit('saveProjectList', result.projects);
+    project.value = result.selected;
+  } catch (e) {
+    if (!projectsDisposed) projectError.value = e.message;
+  } finally {
+    if (!projectsDisposed) projectsLoading.value = false;
+  }
+}
+onMounted(loadProjects);
 let downloadController;
 const page = ref(1),
   installTab = ref('library'),
@@ -207,6 +226,7 @@ watch(
   }
 );
 onBeforeUnmount(() => {
+  projectsDisposed = true;
   downloadController?.abort();
   generation++;
   metadata.dispose();
@@ -214,9 +234,12 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="apps-panel">
+    <el-alert v-if="projectError" :title="projectError" type="error" :closable="false" show-icon style="margin-bottom: 12px">
+      <el-button type="text" :loading="projectsLoading" @click="loadProjects">重新加载项目</el-button>
+    </el-alert>
     <el-tabs v-model="installTab" type="border-card" stretch class="install-tabs">
       <el-tab-pane name="library" label="安装包库">
-        <el-select v-model="project" value-key="id" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
+        <el-select v-model="project" value-key="id" :loading="projectsLoading" :no-data-text="projectError ? '项目加载失败，请重试' : '暂无可关联项目'" size="small" placeholder="选择所属项目" style="margin-bottom:12px"><el-option v-for="item in store.state.projectList" :key="item.id" :label="item.projectName" :value="item" /></el-select>
         <PackageLibrary v-if="installTab === 'library'" :project-id="project?.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" @install="installLibraryPackage" />
       </el-tab-pane>
       <el-tab-pane name="upload" :label="t('androidRemoteTS.code.pushInstall')">
@@ -256,7 +279,7 @@ onBeforeUnmount(() => {
       >
       <el-tab-pane name="ci" :label="t('androidRemoteTS.code.linkInstall')"
         ><span class="upload-tip">{{ t('androidRemoteTS.code.associatedProject') }}</span
-        ><el-select v-model="project" value-key="id" size="mini" :disabled="disabled" :placeholder="t('androidRemoteTS.code.chooseProject')"
+        ><el-select v-model="project" value-key="id" :loading="projectsLoading" :no-data-text="projectError ? '项目加载失败，请重试' : '暂无可关联项目'" size="mini" :disabled="disabled" :placeholder="t('androidRemoteTS.code.chooseProject')"
           ><el-option v-for="item in store.state.projectList" :key="item.id" :value="item" :label="item.projectName" /></el-select
         ><PackageLibrary v-if="project && installTab === 'ci'" :project-id="project.id" platform="Harmony" :current-device="true" :revision="libraryRevision" :disabled="disabled" jenkins-only @install="installLibraryPackage" /></el-tab-pane>
     </el-tabs>
