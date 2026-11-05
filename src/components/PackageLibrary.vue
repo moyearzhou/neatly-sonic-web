@@ -3,6 +3,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled, Download, Delete, Cellphone } from '@element-plus/icons';
 import axios from '@/http/axios';
+import { refreshJenkinsPackages } from './JenkinsPackageRefresh.mjs';
 import defaultLogo from '@/assets/logo.png';
 import {
   platforms,
@@ -28,6 +29,7 @@ const rows = ref([]),
   page = ref(1),
   total = ref(0),
   loading = ref(false),
+  syncing = ref(false),
   uploading = ref(false),
   progress = ref(0),
   error = ref(''),
@@ -41,6 +43,7 @@ const input = ref(null),
   jobs = ref([]),
   jobsDialog = ref(false);
 const accept = computed(() => platforms[selectedPlatform.value].accept);
+let syncRevision = 0;
 let requestRevision = 0,
   polling,
   searchTimer,
@@ -76,6 +79,27 @@ async function load() {
     if (revision === requestRevision) error.value = e.message;
   } finally {
     if (revision === requestRevision) loading.value = false;
+  }
+}
+async function refresh() {
+  if (!props.jenkinsOnly) return load();
+  if (syncing.value || !props.projectId) return;
+  const revision = ++syncRevision;
+  const current = () => !disposed && revision === syncRevision;
+  syncing.value = true;
+  error.value = '';
+  try {
+    const errors = await refreshJenkinsPackages(axios, props.projectId, selectedPlatform.value, { isCurrent: current });
+    if (!current()) return;
+    page.value = 1;
+    await load();
+    if (!current()) return;
+    if (errors?.length) error.value = errors.join('；');
+    else ElMessage.success('已同步 Jenkins 最新成功构建，安装包使用时下载');
+  } catch (e) {
+    if (current()) error.value = e.message;
+  } finally {
+    if (current()) syncing.value = false;
   }
 }
 async function upload(event) {
@@ -282,6 +306,8 @@ watch(query, () => {
 watch(
   () => [props.projectId, props.platform, props.revision, props.jenkinsOnly],
   () => {
+    syncRevision++;
+    syncing.value = false;
     selectedPlatform.value = props.platform || selectedPlatform.value;
     page.value = 1;
     load();
@@ -289,6 +315,8 @@ watch(
   { immediate: true }
 );
 function switchPlatform() {
+  syncRevision++;
+  syncing.value = false;
   page.value = 1;
   load();
 }
@@ -309,6 +337,7 @@ downloadTimer = setInterval(async () => {
 }, 1500);
 onBeforeUnmount(() => {
   disposed = true;
+  syncRevision++;
   requestRevision++;
   clearInterval(polling);
   clearTimeout(searchTimer);
@@ -347,10 +376,17 @@ defineExpose({ refresh: load });
           placeholder="搜索应用名、包名、版本或文件名"
           class="library-search"
         />
-        <el-button size="small" :loading="loading" @click="load"
-          >刷新</el-button
+        <el-button size="small" :loading="loading || syncing" @click="refresh"
+          >{{ syncing ? '同步中…' : jenkinsOnly ? '同步并刷新' : '刷新' }}</el-button
         >
       </div>
+      <el-alert
+        v-if="syncing"
+        title="正在同步 Jenkins 最新成功构建信息，安装包在使用时下载。"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+      />
       <el-alert
         v-if="error"
         :title="error"

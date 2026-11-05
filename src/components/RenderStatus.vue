@@ -1,5 +1,7 @@
 <script setup>
 import axios from '@/http/axios';
+import { computed, ref } from 'vue';
+import { useStore } from 'vuex';
 import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 
@@ -32,39 +34,42 @@ const props = defineProps({
     required: false,
   },
 });
-const selObj = statusList[props.status] || { type: 'danger' };
-const stopDebug = () => {
-  axios
-    .get('/controller/devices/stopDebug', { params: { udId: props.udId } })
-    .then((resp) => {
-      if (resp.code === 2000) {
-        ElMessage.success({
-          message: resp.message,
-        });
-      }
-    });
+const store = useStore();
+const emit = defineEmits(['released']);
+const releasing = ref(false);
+const canRelease = computed(() => props.udId && props.status === 'DEBUGGING' &&
+  !!store.state.userInfo?.userName && store.state.userInfo.userName === props.user);
+const selObj = computed(() => statusList[props.status] || { type: 'danger' });
+const stopDebug = async () => {
+  if (releasing.value || !canRelease.value) return;
+  releasing.value = true;
+  try {
+    const response = await axios.get('/controller/devices/stopDebug', { params: { udId: props.udId } });
+    if (response.code === 2000) {
+      ElMessage.success('已请求释放，请等待设备恢复空闲');
+      emit('released');
+    }
+  } finally { releasing.value = false; }
 };
 </script>
 
 <template>
-  <el-popconfirm
-    v-if="udId.length > 0 && status === 'DEBUGGING'"
-    :title="$t('common.releaseTip')"
-    icon-color="#F56C6C"
-    @confirm="stopDebug"
-  >
-    <template #reference>
-      <el-tag
-        :type="selObj.type"
-        size="mini"
-        style="float: right; cursor: pointer"
-      >
-        {{ user + ' ' + $t('devices.status.' + status) }}
-      </el-tag>
-    </template>
-  </el-popconfirm>
-  <el-tag v-else :type="selObj.type" size="mini" style="float: right">
-    <i v-if="status === 'TESTING'" class="el-icon-loading"></i>
-    {{ $t('devices.status.' + status) }}
-  </el-tag>
+  <div style="display: flex; align-items: center; gap: 8px">
+    <el-tag :type="selObj.type" size="mini">
+      <i v-if="status === 'TESTING'" class="el-icon-loading"></i>
+      {{ status === 'DEBUGGING' ? (user || '') + ' ' : '' }}{{ $t('devices.status.' + status) }}
+    </el-tag>
+    <el-popconfirm
+      v-if="canRelease"
+      title="释放后将断开该设备的远控连接，是否继续？"
+      confirm-button-text="释放"
+      cancel-button-text="取消"
+      icon-color="#F56C6C"
+      @confirm="stopDebug"
+    >
+      <template #reference>
+        <el-button type="text" size="mini" :loading="releasing">释放我的占用</el-button>
+      </template>
+    </el-popconfirm>
+  </div>
 </template>

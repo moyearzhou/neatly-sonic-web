@@ -172,6 +172,7 @@ const findAgentById = (id) => {
           :status="device.status"
           :user="device.user"
           :ud-id="device.udId"
+          @released="emit('flush')"
         ></RenderStatus>
       </div>
     </template>
@@ -263,10 +264,6 @@ const findAgentById = (id) => {
             <span v-if="device.platform === 6">HarmonyOS NEXT</span>
             <span style="margin-left: 6px">{{ device.version }}</span>
           </el-form-item>
-          <template v-if="device.platform === 2">
-            <el-form-item label="连接方式"><span>{{ iosStatus.connection }}</span></el-form-item>
-            <el-form-item label="远控服务"><span>{{ iosStatus.remote }}</span></el-form-item>
-          </template>
           <el-form-item :label="$t('devices.form.battery.level')">
             <div
               :style="{
@@ -374,18 +371,12 @@ const findAgentById = (id) => {
               }}
             </div>
           </el-form-item>
-          <el-form-item v-if="device.platform === 2" label="电量更新">
-            <span :style="{ color: iosStatus.stale ? '#E6A23C' : '#909399', fontSize: '12px' }">
-              {{ iosStatus.batteryTime }}{{ iosStatus.stale ? '（数据已过期）' : '' }}
-            </span>
-          </el-form-item>
           <el-form-item :label="$t('devices.form.agent')">
             <div>{{ findAgentById(device.agentId) }}</div>
           </el-form-item>
         </el-form>
       </el-col>
     </el-row>
-    <div v-if="device.platform === 2" style="color: #909399; font-size: 12px; margin: 0 0 10px 10px">空闲仅表示未被占用，远控服务需单独启动</div>
     <div style="text-align: center">
       <el-button
         type="primary"
@@ -402,6 +393,18 @@ const findAgentById = (id) => {
           label-width="90px"
           style="margin-left: 10px; word-break: break-all"
         >
+          <template v-if="device.platform === 2">
+            <el-form-item label="连接方式"><span>{{ iosStatus.connection }}</span></el-form-item>
+            <el-form-item label="远控服务"><span>{{ iosStatus.remote }}</span></el-form-item>
+          </template>
+          <el-form-item v-if="device.platform === 2" label="电量更新">
+            <span :style="{ color: iosStatus.stale ? '#E6A23C' : '#909399', fontSize: '12px' }">
+              {{ iosStatus.batteryTime }}{{ iosStatus.stale ? '（数据已过期）' : '' }}
+            </span>
+          </el-form-item>
+          <el-form-item v-if="device.platform === 2" label="状态说明">
+            <span style="color: #909399; font-size: 12px">空闲仅表示未被占用，点击“马上使用”后启动远控服务</span>
+          </el-form-item>
           <el-form-item :label="$t('devices.detail.image')">
             <el-upload
               style="width: 30px"
