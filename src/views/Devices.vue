@@ -17,7 +17,7 @@ import { normalizeAgentUrl } from './RemoteEmulator/AgentEndpoint.mjs';
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { ref, onMounted, watch, onUnmounted, onBeforeMount } from 'vue';
+import { computed, ref, onMounted, watch, onUnmounted, onBeforeMount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Operation } from '@element-plus/icons';
@@ -26,6 +26,7 @@ import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import ColorImg from '@/components/ColorImg.vue';
 import DeviceDes from '../components/DeviceDes.vue';
+import { loadDeviceGroups } from '../components/DeviceGroups.mjs';
 import Pageable from '../components/Pageable.vue';
 import axios from '../http/axios';
 import HubSettings from '../components/HubSettings.vue';
@@ -55,9 +56,13 @@ const checkAllAgent = ref(false);
 const isAllAgent = ref(false);
 const checkAllStatus = ref(false);
 const isAllStatus = ref(false);
-const pageData = ref({});
+const deviceTypes = ['PHONE', 'TABLET', 'UNKNOWN'];
+const selectedDeviceType = ref('');
+const deviceGroups = ref(deviceTypes.map((type) => ({ type, content: [], total: 0, page: 1 })));
+const visibleDeviceGroups = computed(() => deviceGroups.value.filter((group) =>
+  (!selectedDeviceType.value || selectedDeviceType.value === group.type) && group.total > 0));
+let deviceRequestRevision = 0;
 const pageSize = ref(12);
-const currDevicesPage = ref(1);
 const checkMan = ref([]);
 const name = ref('');
 const androidSystem = ref([]);
@@ -334,12 +339,14 @@ const handleCheckedStatus = (value) => {
 const handleInput = () => {
   findAll();
 };
-const findAll = (pageNum, pSize) => {
-  axios
-    .get('/controller/devices/list', {
-      params: {
-        page: pageNum || 1,
-        pageSize: pSize || pageSize.value,
+const findAll = async (pageNum, pSize, groupType) => {
+  const revision = ++deviceRequestRevision;
+  const resetPages = !pageNum && !groupType;
+  const requestedGroups = deviceGroups.value.filter((group) =>
+    !selectedDeviceType.value || group.type === selectedDeviceType.value);
+  try {
+    // Each category has a server-side count and page, so pagination cannot hide another category.
+    const results = await loadDeviceGroups(requestedGroups, {
         androidVersion:
           androidSystem.value.length === 0 ? undefined : androidSystem.value,
         iOSVersion: iOSSystem.value.length === 0 ? undefined : iOSSystem.value,
@@ -369,24 +376,17 @@ const findAll = (pageNum, pSize) => {
             ? undefined
             : status.value,
         deviceInfo: name.value.length > 0 ? name.value : undefined,
-      },
-    })
-    .then((resp) => {
-      if (resp.code === 2000) {
-        pageData.value = resp.data;
-      }
-    })
-    .catch(() => {
-      clearInterval(timer.value);
-    });
-};
-// 根据接口返回页数处理
-const handleFindAll = (pageNum, pageSize) => {
-  if (pageNum) {
-    currDevicesPage.value = pageNum;
+    }, { page: pageNum, pageSize: pSize || pageSize.value, groupType, resetPages },
+    (params) => axios.get('/controller/devices/list', { params }));
+    // An older search response must not replace a newer filter selection.
+    if (revision === deviceRequestRevision) {
+      deviceGroups.value = deviceGroups.value.map((group) => results.find((result) => result.type === group.type) || group);
+    }
+  } catch {
+    if (revision === deviceRequestRevision) clearInterval(timer.value);
   }
-  findAll(currDevicesPage.value, pageSize);
 };
+const handleFindAll = () => findAll(undefined, undefined, 'refresh');
 const getAllAgents = () => {
   axios
     .get('/controller/agents/list')
@@ -586,6 +586,14 @@ onUnmounted(() => {
               class="filter-table-expand"
               label-width="90px"
             >
+              <el-form-item :label="$t('devices.deviceType')">
+                <el-radio-group v-model="selectedDeviceType" @change="findAll()">
+                  <el-radio label="">{{ $t('devices.filter.all') }}</el-radio>
+                  <el-radio v-for="type in deviceTypes" :key="type" :label="type">
+                    {{ $t('devices.types.' + type) }}
+                  </el-radio>
+                </el-radio-group>
+              </el-form-item>
               <el-form-item :label="$t('devices.filter.platform.ANDROID')">
                 <div style="display: flex">
                   <el-checkbox
@@ -768,10 +776,15 @@ onUnmounted(() => {
           </el-collapse-item>
         </el-collapse>
 
+        <section v-for="group in visibleDeviceGroups" :key="group.type" class="device-group">
+          <div class="device-group-title">
+            {{ $t('devices.types.' + group.type) }}
+            <el-tag size="small" type="info">{{ group.total }}</el-tag>
+          </div>
         <el-row :gutter="20">
           <el-col
-            v-for="device in pageData.content"
-            :key="device"
+            v-for="device in group.content"
+            :key="device.id"
             :xs="12"
             :sm="12"
             :md="12"
@@ -788,11 +801,14 @@ onUnmounted(() => {
         </el-row>
         <pageable
           :is-page-set="false"
-          :total="pageData['totalElements']"
-          :current-page="pageData['number'] + 1"
-          :page-size="pageData['size']"
-          @change="handleFindAll"
+          v-if="group.total > pageSize"
+          :total="group.total"
+          :current-page="group.page"
+          :page-size="pageSize"
+          @change="(page, size) => findAll(page, size, group.type)"
         ></pageable>
+        </section>
+        <el-empty v-if="visibleDeviceGroups.length === 0" :description="$t('devices.noMatchingDevices')" />
       </el-card>
     </el-tab-pane>
     <el-tab-pane name="agent" :label="$t('devices.agentCenter')">
@@ -1064,3 +1080,8 @@ onUnmounted(() => {
     <hub-settings v-if="dialogHub" :agent-id="settingId"></hub-settings>
   </el-dialog>
 </template>
+
+<style scoped>
+.device-group { margin-top: 24px; }
+.device-group-title { display: flex; align-items: center; gap: 10px; color: #606266; font-size: 16px; font-weight: 600; }
+</style>

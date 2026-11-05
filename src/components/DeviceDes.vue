@@ -7,6 +7,7 @@ import ColorImg from '@/components/ColorImg.vue';
 import { useRouter } from 'vue-router';
 import RenderStatus from './RenderStatus.vue';
 import RenderDeviceName from './RenderDeviceName.vue';
+import DeviceScreen from './DeviceScreen.vue';
 import axios from '../http/axios';
 
 const router = useRouter();
@@ -22,6 +23,21 @@ const props = defineProps({
 });
 const emit = defineEmits(['flush']);
 const iosRuntime = ref({});
+const capturingCover = ref(false);
+const captureCover = async () => {
+  if (capturingCover.value) return;
+  capturingCover.value = true;
+  try {
+    const response = await axios.post('/controller/devices/captureCover', null,
+      { params: { id: props.device.id }, timeout: 210000 });
+    if (response.code === 2000) {
+      Object.assign(props.device, response.data);
+      ElMessage.success($t('devices.cover.saved'));
+      emit('flush');
+    }
+  } catch { /* The shared interceptor reports transport failures; keep the previous cover. */ }
+  finally { capturingCover.value = false; }
+};
 const now = ref(Date.now());
 let runtimeTimer;
 let runtimeRevision = 0;
@@ -126,7 +142,7 @@ const reboot = (id) => {
 const getPhoneImg = (name, url) => {
   let result;
   if (url === null || !url || (url && url.length === 0)) {
-    result = img['./../assets/img/default.png'].default;
+    result = img[props.device.deviceType === 'TABLET' ? './../assets/img/tablet.svg' : './../assets/img/default.png'].default;
   } else {
     result = url;
   }
@@ -178,14 +194,11 @@ const findAgentById = (id) => {
     </template>
     <el-row>
       <el-col :span="10">
-        <div style="text-align: center">
-          <el-image
-            style="height: 160px"
-            fit="contain"
-            :src="getPhoneImg(device.model, device['imgUrl'])"
-            :preview-src-list="[getPhoneImg(device.model, device['imgUrl'])]"
-            hide-on-click-modal
-          />
+        <div style="text-align: center; position: relative; padding-bottom: 25px">
+          <DeviceScreen :device="device" :exterior="getPhoneImg(device.model, device.imgUrl)" />
+          <div style="position: absolute; left: 0; right: 0; bottom: 5px">
+            <el-tag size="mini" type="info">{{ $t('devices.types.' + (device.deviceType || 'UNKNOWN')) }}</el-tag>
+          </div>
         </div>
       </el-col>
       <el-col :span="14">
@@ -261,7 +274,13 @@ const findAgentById = (id) => {
               style="width: 22px"
               :src="getImg('IOS')"
             />
-            <span v-if="device.platform === 6">HarmonyOS NEXT</span>
+            <img
+              v-if="device.platform === 6"
+              style="width: 80px"
+              :src="getImg('HUAWEI')"
+              alt="HarmonyOS NEXT"
+              title="HarmonyOS NEXT"
+            />
             <span style="margin-left: 6px">{{ device.version }}</span>
           </el-form-item>
           <el-form-item :label="$t('devices.form.battery.level')">
@@ -404,6 +423,16 @@ const findAgentById = (id) => {
           </el-form-item>
           <el-form-item v-if="device.platform === 2" label="状态说明">
             <span style="color: #909399; font-size: 12px">空闲仅表示未被占用，点击“马上使用”后启动远控服务</span>
+          </el-form-item>
+          <el-form-item :label="$t('devices.cover.title')">
+            <el-button type="primary" size="mini" :loading="capturingCover"
+              :disabled="!['ONLINE', 'DEBUGGING', 'TESTING'].includes(device.status)" @click="captureCover">
+              {{ $t('devices.cover.capture') }}
+            </el-button>
+            <div style="font-size: 12px; color: #909399; line-height: 18px">{{ $t('devices.cover.hint') }}</div>
+            <div v-if="device.screenCapturedAt" style="font-size: 12px; color: #909399; line-height: 18px">
+              {{ $t('devices.cover.updated') }} {{ new Date(device.screenCapturedAt).toLocaleString() }}
+            </div>
           </el-form-item>
           <el-form-item :label="$t('devices.detail.image')">
             <el-upload
