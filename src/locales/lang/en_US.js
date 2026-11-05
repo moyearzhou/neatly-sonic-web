@@ -389,7 +389,7 @@ const dialog = {
     success: 'Copy Successful!',
     fail: 'Copy failed!',
   },
-  ready: 'Sonic preparation...Please wait...',
+  ready: 'The backend service is temporarily unavailable. Please retry later or check service status.',
   error: 'System Error!',
 };
 // 通用操作

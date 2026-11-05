@@ -23,11 +23,12 @@ async function loadSession(file, platform) {
     axios: { get: async (path) => ({ code:2000, data: path.includes('/agents') ? agent : {id:3,udId:'device',platform,status:'ONLINE',agentId:7} }) },
     resolveAgentEndpoint: async (value, options) => { calls.push({value,options}); return 'ws://tail.example:7777'; }, sendIfOpen:noop,
     createIosFrameRenderer: () => ({close:noop,push:noop}), isIosTap:noop, mapIosPointer:noop,
+    createIosRecovery: () => ({valid:()=>true, close:noop}), probeIosDevice:async()=> 'ready',
     HarmonyMse: class { destroy() {} }, H264Decoder: class { destroy() {} }, JMuxer:class {},
     ElMessage: Object.assign(noop,{error:noop,info:noop}),
     window: { innerWidth:1440, localStorage:{getItem:()=>null} }, localStorage:{getItem:()=> 'token'},
     document: {getElementById:()=>null}, WebSocket:Socket, VideoDecoder:undefined, MediaSource:class {},
-    setTimeout:()=>1, clearTimeout:noop, clearInterval:noop, AbortController, console,
+    setTimeout:()=>1, setInterval:()=>1, clearTimeout:noop, clearInterval:noop, AbortController, console,
   };
   const names=Object.keys(context);
   const suffix=file.startsWith('Harmony') ? 'await connect(); return {disconnect};' : 'device.value = {udId:"device"}; agent.value = await axios.get("/agents").then(r=>r.data); await openSocket(); return {disconnect:stopConnections};';

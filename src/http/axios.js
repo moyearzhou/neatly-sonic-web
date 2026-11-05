@@ -84,7 +84,7 @@ $http.interceptors.response.use(
     return response.data;
   },
   (err) => {
-    if (err.response.status === 503) {
+    if ([502, 503, 504].includes(err.response?.status)) {
       ElMessage.info({
         message: $tc('dialog.ready'),
       });
