@@ -490,6 +490,9 @@ const globalParamsTs = {
   delMessage: '确定删除该全局参数吗?',
 };
 const homeTS = {
+  automationTesting: '自动化测试',
+  testData: '测试数据',
+  executionResults: '执行与结果',
   projectOverview: '项目概况',
   testCaseManagement: '测试用例管理',
   testCase: {

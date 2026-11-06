@@ -498,6 +498,9 @@ const globalParamsTs = {
   delMessage: 'Sure to delete this global parameter?',
 };
 const homeTS = {
+  automationTesting: 'Automated Testing',
+  testData: 'Test Data',
+  executionResults: 'Execution & Results',
   projectOverview: 'Project Overview',
   testCaseManagement: 'Test Case Manage',
   testCase: {

@@ -54,90 +54,72 @@ onMounted(() => {
           <template #title>{{ $t('homeTS.projectOverview') }}</template>
         </el-menu-item>
 
-        <el-sub-menu index="2">
+        <el-sub-menu index="automation-testing">
           <template #title>
             <i class="el-icon-folder-opened"></i>
-            <span>{{ $t('homeTS.testCaseManagement') }}</span>
+            <span>{{ $t('homeTS.automationTesting') }}</span>
           </template>
-          <el-sub-menu index="1-4">
-            <template #title
-              ><i class="el-icon-tickets"></i
-              >{{ $t('homeTS.testCase.case') }}</template
-            >
+          <el-sub-menu index="automation-cases">
+            <template #title>
+              <i class="el-icon-tickets"></i>
+              <span>{{ $t('homeTS.testCase.case') }}</span>
+            </template>
             <el-menu-item
               :index="'/Home/' + route.params.projectId + '/AndroidTestCase'"
             >
-              <i class="el-icon-d-arrow-right"></i
-              >{{ $t('homeTS.testCase.adCase') }}
+              <i class="el-icon-d-arrow-right"></i>
+              {{ $t('homeTS.testCase.adCase') }}
             </el-menu-item>
             <el-menu-item
               :index="'/Home/' + route.params.projectId + '/IOSTestCase'"
             >
-              <i class="el-icon-d-arrow-right"></i
-              >{{ $t('homeTS.testCase.iosCase') }}
+              <i class="el-icon-d-arrow-right"></i>
+              {{ $t('homeTS.testCase.iosCase') }}
+            </el-menu-item>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/TestSuites'"
+            >
+              <i class="el-icon-document-copy"></i>{{ $t('homeTS.testSuite') }}
             </el-menu-item>
           </el-sub-menu>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/TestSuites'"
-          >
-            <i class="el-icon-document-copy"></i>{{ $t('homeTS.testSuite') }}
-          </el-menu-item>
-          <el-menu-item :index="'/Home/' + route.params.projectId + '/Jobs'">
-            <i class="el-icon-timer"></i>{{ $t('routes.timedTask') }}
-          </el-menu-item>
-        </el-sub-menu>
 
-        <el-sub-menu index="5">
-          <template #title>
-            <i class="el-icon-lock"></i>
-            <span>{{ $t('homeTS.testDataManagement') }}</span>
-          </template>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/Elements'"
-          >
-            <i class="el-icon-thumb"></i>{{ $t('routes.controlElement') }}
-          </el-menu-item>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/PublicStep'"
-          >
-            <i class="el-icon-star-off"></i>{{ $t('routes.publicSteps') }}
-          </el-menu-item>
-          <el-menu-item :index="'/Home/' + route.params.projectId + '/Scripts'">
-            <i class="el-icon-document-add"></i>{{ $t('routes.scripts') }}
-          </el-menu-item>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/GlobalParams'"
-          >
-            <i class="el-icon-user"></i>{{ $t('routes.globalParameter') }}
-          </el-menu-item>
-        </el-sub-menu>
+          <el-sub-menu index="automation-data">
+            <template #title>
+              <i class="el-icon-lock"></i>
+              <span>{{ $t('homeTS.testData') }}</span>
+            </template>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/Elements'"
+            >
+              <i class="el-icon-thumb"></i>{{ $t('routes.controlElement') }}
+            </el-menu-item>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/PublicStep'"
+            >
+              <i class="el-icon-star-off"></i>{{ $t('routes.publicSteps') }}
+            </el-menu-item>
+            <el-menu-item :index="'/Home/' + route.params.projectId + '/Scripts'">
+              <i class="el-icon-document-add"></i>{{ $t('routes.scripts') }}
+            </el-menu-item>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/GlobalParams'"
+            >
+              <i class="el-icon-user"></i>{{ $t('routes.globalParameter') }}
+            </el-menu-item>
+          </el-sub-menu>
 
-        <el-sub-menu index="4">
-          <template #title>
-            <i class="el-icon-paperclip"></i>
-            <span>{{ $t('homeTS.testResults') }}</span>
-          </template>
-          <el-menu-item :index="'/Home/' + route.params.projectId + '/Results'">
-            <i class="el-icon-s-data"></i>{{ $t('routes.testResult') }}
-          </el-menu-item>
-        </el-sub-menu>
-
-        <el-sub-menu index="7">
-          <template #title>
-            <i class="el-icon-connection"></i>
-            <span>{{ $t('homeTS.setting') }}</span>
-          </template>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/Packages'"
-          >
-            <i class="el-icon-suitcase"></i>{{ $t('homeTS.package.mange') }}
-          </el-menu-item>
-          <el-menu-item
-            :index="'/Home/' + route.params.projectId + '/Crash'"
-            disabled
-          >
-            <i class="el-icon-position"></i>{{ $t('homeTS.crashReport') }}
-          </el-menu-item>
+          <el-sub-menu index="automation-execution">
+            <template #title>
+              <i class="el-icon-paperclip"></i>
+              <span>{{ $t('homeTS.executionResults') }}</span>
+            </template>
+            <el-menu-item :index="'/Home/' + route.params.projectId + '/Jobs'">
+              <i class="el-icon-timer"></i>{{ $t('routes.timedTask') }}
+            </el-menu-item>
+            <el-menu-item :index="'/Home/' + route.params.projectId + '/Results'">
+              <i class="el-icon-s-data"></i>{{ $t('routes.testResult') }}
+            </el-menu-item>
+          </el-sub-menu>
         </el-sub-menu>
 
         <el-sub-menu index="6">
@@ -165,6 +147,24 @@ onMounted(() => {
             <i class="el-icon-close-notification"></i
             >{{ $t('routes.projectAlertRobots') }}
           </el-menu-item>
+
+          <el-sub-menu index="7">
+            <template #title>
+              <i class="el-icon-connection"></i>
+              <span>{{ $t('homeTS.setting') }}</span>
+            </template>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/Packages'"
+            >
+              <i class="el-icon-suitcase"></i>{{ $t('homeTS.package.mange') }}
+            </el-menu-item>
+            <el-menu-item
+              :index="'/Home/' + route.params.projectId + '/Crash'"
+              disabled
+            >
+              <i class="el-icon-position"></i>{{ $t('homeTS.crashReport') }}
+            </el-menu-item>
+          </el-sub-menu>
         </el-sub-menu>
       </el-menu>
     </el-aside>

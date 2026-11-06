@@ -435,6 +435,9 @@ const globalParamsTs = {
   delMessage: '确定删除该全局参数吗?',
 };
 const homeTS = {
+  automationTesting: '自動テスト',
+  testData: 'テストデータ',
+  executionResults: '実行と結果',
   projectOverview: '项目概况',
   testCaseManagement: '测试用例管理',
   testCase: {

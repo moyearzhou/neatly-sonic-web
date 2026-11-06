@@ -433,6 +433,9 @@ const globalParamsTs = {
   delMessage: '確定刪除該全域參數嗎?',
 };
 const homeTS = {
+  automationTesting: '自動化測試',
+  testData: '測試資料',
+  executionResults: '執行與結果',
   projectOverview: '項目概況',
   testCaseManagement: '測試案例管理',
   testCase: {
