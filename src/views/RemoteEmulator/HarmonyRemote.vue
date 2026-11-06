@@ -267,7 +267,11 @@ function flushMove() {
 }
 function move(event) {
   if (event.pointerId !== pointer) return;
-  pendingMove = point(event);
+  const p = point(event);
+  // A captured pointer can leave the visible frame. Keep the last valid point
+  // so up/cancel still releases the device's held finger instead of losing it.
+  if (!p) return;
+  pendingMove = p;
   lastPoint = pendingMove;
   // Coalesce only moves. Down/up remain ordered and immediate.
   if (performance.now() - lastMove >= 16) flushMove();
@@ -605,6 +609,7 @@ onBeforeUnmount(() => {
                   @pointermove="move"
                   @pointerup="up"
                   @pointercancel="up"
+                  @lostpointercapture="up"
                   @contextmenu.prevent
                 />
                 <div v-if="highlight" class="element-highlight" :style="highlight" />
