@@ -276,8 +276,8 @@ const findAgentById = (id) => {
             />
             <img
               v-if="device.platform === 6"
-              style="width: 80px"
-              :src="getImg('HUAWEI')"
+              style="width: 30px"
+              :src="img['./../assets/img/huawei-symbol.png'].default"
               alt="HarmonyOS NEXT"
               title="HarmonyOS NEXT"
             />
