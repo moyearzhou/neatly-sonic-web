@@ -173,10 +173,28 @@ const getRoutes = () => [
     ],
   },
   {
+    path: '/Audit',
+    // Keep shared audit links working after moving the pages into the management center.
+    redirect: '/Setting/Audit/DEVICE',
+  },
+  {
+    path: '/Audit/:category(DEVICE|USER|CONFIG|TASK)',
+    redirect: to => ({ path: `/Setting/Audit/${to.params.category}`, query: to.query, hash: to.hash }),
+  },
+  {
     path: '/Setting',
     component: () => import('../views/Setting/Index.vue'),
     redirect: { name: 'Resources' },
     children: [
+      {
+        path: 'Audit',
+        redirect: '/Setting/Audit/DEVICE',
+      },
+      {
+        path: 'Audit/:category(DEVICE|USER|CONFIG|TASK)',
+        component: () => import('../views/Audit.vue'),
+        meta: { title: '审计管理' },
+      },
       {
         path: 'Resources',
         name: 'Resources',

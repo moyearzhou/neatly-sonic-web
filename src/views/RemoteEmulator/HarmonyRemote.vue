@@ -377,7 +377,10 @@ async function connect() {
         disconnect();
       }
     );
-    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}`);
+    const audit = await axios.post('/controller/audit/session', null, { params: { deviceId: device.value.id } });
+    if (disposed || revision !== connectionRevision) return;
+    if (audit.code !== 2000) throw new Error('无法创建审计会话');
+    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}?auditTicket=${encodeURIComponent(audit.data)}`);
     socket.binaryType = 'arraybuffer';
     socket.onopen = () =>
       sendIfOpen(socket,

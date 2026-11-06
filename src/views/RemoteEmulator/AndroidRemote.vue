@@ -557,7 +557,11 @@ const openSocket = async () => {
     const failed = () => {
       if (generation === connectionGeneration) failConnection('Agent 连接已断开，请检查网络后重连');
     };
-    websocket = new WebSocket(`${endpoint}/websockets/android/${key}/${udId}/${token}`);
+    const audit = await axios.post('/controller/audit/session', null, { params: { deviceId: device.value.id } });
+    if (generation !== connectionGeneration) return;
+    if (audit.code !== 2000) throw new Error('无法创建审计会话');
+    const auditQuery = `?auditTicket=${encodeURIComponent(audit.data)}`;
+    websocket = new WebSocket(`${endpoint}/websockets/android/${key}/${udId}/${token}${auditQuery}`);
     websocket.onopen = updateReady;
     websocket.onmessage = websocketOnmessage;
     websocket.onclose = failed;
@@ -573,7 +577,7 @@ const openSocket = async () => {
     screenWebsocket = __Scrcpy.websocket;
     screenWebsocket.onopen = updateReady;
     changeScreenMode(screenMode.value, 1);
-    terminalWebsocket = new WebSocket(`${endpoint}/websockets/android/terminal/${key}/${udId}/${token}`);
+    terminalWebsocket = new WebSocket(`${endpoint}/websockets/android/terminal/${key}/${udId}/${token}${auditQuery}`);
     terminalWebsocket.onopen = updateReady;
     terminalWebsocket.onmessage = terminalWebsocketOnmessage;
     terminalWebsocket.onclose = failed;

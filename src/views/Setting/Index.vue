@@ -75,6 +75,17 @@ onMounted(() => {
             >{{ $t('settingIndexTS.center.sysAlertRobots') }}
           </el-menu-item>
         </el-sub-menu>
+        <el-sub-menu index="audit-management">
+          <template #title>
+            <i class="el-icon-document"></i>
+            <span>审计管理</span>
+          </template>
+          <el-menu-item
+            v-for="(name, category) in { DEVICE: '设备操作日志', USER: '用户与权限日志', CONFIG: '配置变更日志', TASK: '任务执行日志' }"
+            :key="category"
+            :index="'/Setting/Audit/' + category"
+          >{{ name }}</el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
     <Header></Header>
