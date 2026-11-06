@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { iosDeviceStatus } from '../src/components/IOSDeviceStatus.mjs';
 const now = 1000000;
+test('unpaired device reports trust requirement even while USB is connected', () => {
+  assert.equal(iosDeviceStatus({ connectionType: 'USB', remoteState: 'pairing', observedAt: now }, 'ONLINE', now).remote, '等待信任此电脑');
+});
 test('wireless idle device can read battery without a running remote service', () => {
   const state = iosDeviceStatus({ connectionType: 'NETWORK', remoteState: 'not_started', observedAt: now, batteryUpdatedAt: now }, 'ONLINE', now);
   assert.equal(state.connection, '无线连接'); assert.equal(state.remote, '尚未启动'); assert.equal(state.stale, false);

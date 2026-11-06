@@ -1,5 +1,5 @@
 // Waiting for a cable/passcode is cheap polling; only actual connection failures
-// consume the bounded restart budget. Stable video replenishes that budget.
+// use a short recovery burst followed by a low-frequency retry. Stable video resets the burst.
 export function createIosRecovery({ connect, stop, status, schedule = setTimeout, cancel = clearTimeout, now = Date.now }) {
   let timer;
   let enabled = false;
@@ -28,8 +28,8 @@ export function createIosRecovery({ connect, stop, status, schedule = setTimeout
       stableSince = null;
       generation++; stop(); failures++;
       if (failures > 5) {
-        enabled = false;
-        status('exhausted', `${message}；自动恢复已停止，请检查设备后重新连接`);
+        status('retrying', `${message}；连续恢复失败，改为每分钟检查一次`);
+        later(60000);
       } else {
         status('retrying', `${message}；正在自动恢复（${failures}/5）`);
         later(Math.min(3000 * 2 ** (failures - 1), 30000));
@@ -43,6 +43,9 @@ export function createIosRecovery({ connect, stop, status, schedule = setTimeout
     },
     finish(message) {
       this.close(); status('expired', message);
+    },
+    blocked(message) {
+      this.close(); status('exhausted', message);
     },
     close() {
       enabled = false; generation++; clear(); stop();

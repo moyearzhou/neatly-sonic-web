@@ -546,6 +546,7 @@ const recovery = createIosRecovery({
       locked: '等待手机输入密码解锁，解锁后会自动连接',
       disconnected: '设备已断开，接回 USB 后会自动连接',
       busy: '设备正在被占用，释放后会自动连接',
+      pairing: '等待设备信任此电脑：请在设备上点击“信任”，完成配对后会自动连接',
     };
     connectionError.value = detail || labels[state] || '';
     if (state !== 'streaming') loading.value = false;
@@ -567,7 +568,7 @@ const openSocket = async (token) => {
     if (revision !== connectionRevision || !recovery.valid(token)) return;
     const state = await probeIosDevice(endpoint, agent.value.secretKey, device.value.udId, { signal: endpointAbort.signal });
     if (revision !== connectionRevision || !recovery.valid(token)) return;
-    if (['locked', 'disconnected', 'busy'].includes(state)) {
+    if (['locked', 'disconnected', 'busy', 'pairing'].includes(state)) {
       recovery.wait(state);
       return;
     }
@@ -593,7 +594,7 @@ const openSocket = async (token) => {
       screenWebsocketOnmessage(event); updateReady();
     };
     frameTimer = setInterval(() => {
-      if (revision === connectionRevision && lastFrameAt && Date.now() - lastFrameAt > 20000) {
+      if (revision === connectionRevision && lastFrameAt && Date.now() - lastFrameAt > 65000) {
         failConnection('图像流已中断');
       }
     }, 5000);
@@ -782,7 +783,11 @@ const websocketOnmessage = (message) => {
       const state = JSON.parse(message.data).state;
       if (state === 'expired') {
         recovery.finish('远控会话已到期，请重新连接');
-      } else if (['locked', 'disconnected', 'busy'].includes(state)) {
+      } else if (state === 'signing_required') {
+        recovery.blocked('WDA 签名或描述文件不可用，请续签并部署 WDA 后重新连接');
+      } else if (state === 'automation_unavailable') {
+        recovery.blocked('系统启用 UI 自动化超时或授权被取消。请在设备上检查“启用 UI 自动化”提示并完成授权，然后点击重新连接；普通解锁不代表自动化已获授权');
+      } else if (['locked', 'disconnected', 'busy', 'pairing'].includes(state)) {
         stopConnections();
         recovery.wait(state);
       } else failConnection('远控服务已中断');
