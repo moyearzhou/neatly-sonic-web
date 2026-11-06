@@ -1,6 +1,7 @@
 export function frameRect(element, fullscreenElement) {
   const rect = element.getBoundingClientRect();
-  if (fullscreenElement !== element && !fullscreenElement?.contains(element))
+  const cinema = element.ownerDocument?.documentElement.classList.contains('remote-tile-cinema');
+  if (!cinema && fullscreenElement !== element && !fullscreenElement?.contains(element))
     return rect;
   const width = element.videoWidth || element.width;
   const height = element.videoHeight || element.height;

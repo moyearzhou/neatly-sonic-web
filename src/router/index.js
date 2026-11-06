@@ -12,6 +12,11 @@ const getRoutes = () => [
     redirect: '/Index',
   },
   {
+    path: '/MultiRemote',
+    component: () => import('../views/MultiRemote.vue'),
+    meta: { title: '同屏远控' },
+  },
+  {
     path: '/AndroidRemote/:deviceId(\\d+)',
     component: () => import('../views/RemoteEmulator/index.vue'),
     meta: { title: $tc('routes.remoteControl') },

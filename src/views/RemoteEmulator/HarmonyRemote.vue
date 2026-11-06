@@ -227,7 +227,7 @@ function point(event) {
   let left = rect.left + border,
     top = rect.top + border;
   // Fullscreen can letterbox the canvas; touch only the actual visible frame.
-  if (document.fullscreenElement === canvas.value) {
+  if (document.fullscreenElement === canvas.value || document.documentElement.classList.contains('remote-tile-cinema')) {
     const ratio = canvas.value.width / canvas.value.height;
     if (width / height > ratio) {
       const visible = height * ratio;

@@ -26,6 +26,7 @@ import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import ColorImg from '@/components/ColorImg.vue';
 import DeviceDes from '../components/DeviceDes.vue';
+import MultiRemotePicker from '../components/MultiRemotePicker.vue';
 import { loadDeviceGroups } from '../components/DeviceGroups.mjs';
 import Pageable from '../components/Pageable.vue';
 import axios from '../http/axios';
@@ -38,6 +39,11 @@ const { toClipboard } = useClipboard();
 const img = import.meta.globEager('./../assets/img/*');
 const router = useRouter();
 const currentTab = ref('device');
+const remotePickerOpen = ref(false);
+const openMultiRemote = (ids) => {
+  remotePickerOpen.value = false;
+  router.push({ path: '/MultiRemote', query: { devices: ids.join(',') } });
+};
 const timer = ref(null);
 const avgTem = ref(0);
 const checkAllAndroid = ref(false);
@@ -776,6 +782,10 @@ onUnmounted(() => {
           </el-collapse-item>
         </el-collapse>
 
+        <div class="multi-remote-selection">
+          <el-button type="primary" size="small" @click="remotePickerOpen = true">同屏远控</el-button>
+        </div>
+        <MultiRemotePicker v-if="remotePickerOpen" @cancel="remotePickerOpen = false" @join="openMultiRemote" />
         <section v-for="group in visibleDeviceGroups" :key="group.type" class="device-group">
           <div class="device-group-title">
             {{ $t('devices.types.' + group.type) }}
@@ -1084,4 +1094,8 @@ onUnmounted(() => {
 <style scoped>
 .device-group { margin-top: 24px; }
 .device-group-title { display: flex; align-items: center; gap: 10px; color: #606266; font-size: 16px; font-weight: 600; }
+</style>
+
+<style scoped>
+.multi-remote-selection { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 </style>

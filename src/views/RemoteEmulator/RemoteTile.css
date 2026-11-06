@@ -1,0 +1,47 @@
+/* Each tile has its own document: legacy element IDs and keyboard handlers stay isolated. */
+.remote-tile .remote-header, .remote-tile .workbench-header, .remote-tile .index > .button,
+.remote-tile .remote-split-divider, .remote-tile .splitter { display: none !important; }
+.remote-tile .remote-workspace { padding: 8px !important; }
+.remote-tile .remote-device-column { flex-basis: 100% !important; max-width: 100% !important; }
+.remote-tile .remote-tools-column { flex-basis: 100% !important; max-width: 100% !important; margin-top: 12px; }
+.remote-tile:not(.remote-tile-tools) .remote-tools-column,
+.remote-tile:not(.remote-tile-tools) .operation-column { display: none !important; }
+.remote-tile .remote-screen { width: auto !important; height: auto !important; min-height: 0 !important; max-width: 100%; max-height: calc(100vh - 170px); object-fit: contain; }
+/* Harmony's scoped styles load with the remote route and otherwise win equal-specificity
+   rules. Override its single-device split only inside an embedded tile. */
+.remote-tile .harmony-workbench .workbench-body { padding: 8px !important; height: 100vh !important; overflow: auto !important; flex-wrap: wrap; align-content: flex-start; }
+.remote-tile .harmony-workbench .device-column { flex: 0 0 100% !important; width: 100% !important; min-width: 0 !important; padding: 0 !important; }
+.remote-tile .harmony-workbench .device-stage { justify-content: center; }
+.remote-tile .harmony-workbench .phone-display { flex: 1; max-width: calc((100vh - 170px) * var(--screen-ratio)) !important; }
+.remote-tile .harmony-workbench .phone-display canvas { width: 100% !important; height: auto !important; max-height: none !important; }
+.remote-tile .harmony-workbench .operation-column { flex: 0 0 100% !important; min-width: 0 !important; }
+
+/* Size the actual surface, not a full-column canvas with internal black bars.
+   Navigation and tool buttons get their own space, so they never cover pixels. */
+.remote-tile-cinema, .remote-tile-cinema body { background: #202124 !important; }
+.remote-tile-cinema .harmony-workbench { background: #202124 !important; }
+.remote-tile-cinema .remote-workspace { padding: 4px !important; }
+.remote-tile-cinema .remote-device-column > .el-card,
+.remote-tile-cinema .harmony-workbench .device-card { border: 0; border-radius: 0 !important; box-shadow: none; background: #202124; }
+.remote-tile-cinema .remote-device-column > .el-card > .el-card__header,
+.remote-tile-cinema .harmony-workbench .device-card > .el-card__header,
+.remote-tile-cinema .stream-status { display: none !important; }
+.remote-tile-cinema .remote-device-column > .el-card > .el-card__body,
+.remote-tile-cinema .harmony-workbench .device-card > .el-card__body { display: flex; justify-content: center; align-items: flex-start; gap: 8px; padding: 4px !important; background: #202124 !important; min-height: 0 !important; }
+.remote-tile-cinema .remote-display-area { margin: 0 !important; width: var(--tile-screen-width); flex: none; }
+.remote-tile-cinema .remote-screen,
+.remote-tile-cinema .harmony-workbench .phone-display canvas { width: var(--tile-screen-width) !important; height: var(--tile-screen-height) !important; max-width: none !important; max-height: none !important; min-height: 0 !important; object-fit: contain; border: 0 !important; border-radius: 20px !important; box-shadow: 0 0 0 3px #606368; }
+.remote-tile-cinema .remote-display-area .el-button-group,
+.remote-tile-cinema .harmony-workbench .phone-navigation { display: flex; position: static !important; width: 100%; margin-top: 8px; opacity: 1; }
+.remote-tile-cinema .remote-display-area .el-button-group { padding: 0 !important; margin-left: 0 !important; }
+.remote-tile-cinema .remote-side-tools,
+.remote-tile-cinema .harmony-workbench .device-toolbar { display: flex; flex-direction: column; position: static !important; opacity: 1; flex: 0 0 32px; max-height: calc(100vh - 8px); overflow-y: auto; overflow-x: hidden; }
+.remote-tile-cinema .harmony-workbench .workbench-body { padding: 4px !important; }
+.remote-tile-cinema .harmony-workbench .device-stage { justify-content: center; gap: 8px; }
+.remote-tile-cinema .harmony-workbench .phone-display { flex: none; width: var(--tile-screen-width); max-width: none !important; }
+.remote-tile-cinema.tile-hide-controls .remote-side-tools,
+.remote-tile-cinema.tile-hide-controls .harmony-workbench .device-toolbar { display: none !important; }
+.remote-tile-cinema.tile-hide-navigation .remote-display-area .el-button-group,
+.remote-tile-cinema.tile-hide-navigation .harmony-workbench .phone-navigation { display: none !important; }
+.remote-tile-cinema.tile-hide-shell .remote-screen,
+.remote-tile-cinema.tile-hide-shell .harmony-workbench .phone-display canvas { border-radius: 0 !important; box-shadow: none !important; }

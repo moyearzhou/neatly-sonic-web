@@ -1463,7 +1463,7 @@ const checkAlive = () => {
     :idle-timeout="idleTimeout"
     @close="close"
   />
-  <div style="padding: 20px">
+  <div class="remote-workspace" style="padding: 20px">
     <el-alert v-if="connectionError" :title="connectionError"  :type="['exhausted', 'expired'].includes(connectionState) ? 'error' : 'warning'" :closable="false" show-icon style="margin-bottom: 12px">
       <el-button size="small" @click="reconnect">重新连接</el-button>
     </el-alert>
@@ -1474,7 +1474,7 @@ const checkAlive = () => {
       @mouseleave="lineMouseleave"
       @mousemove="lineMousemove"
     >
-      <el-col
+      <el-col class="remote-device-column"
         :span="tabPosition == 'left' ? 12 : 24"
         :style="{
           flexBasis: tabPosition == 'left' ? layoutSplitInfo.left + '%' : '',
@@ -1567,7 +1567,7 @@ const checkAlive = () => {
               </el-popover>
             </div>
           </template>
-          <div style="margin-right: 40px; text-align: center">
+          <div class="remote-display-area" style="margin-right: 40px; text-align: center">
             <div>
               <input
                 ref="inputBox"
@@ -1601,7 +1601,7 @@ const checkAlive = () => {
               </el-button>
             </el-button-group>
           </div>
-          <div style="position: absolute; right: 5px; top: 10px">
+          <div class="remote-side-tools" style="position: absolute; right: 5px; top: 10px">
             <div><RemoteFullscreen :target-id="'iosCap'" :disabled="!connectionReady || loading" /></div>
             <el-tooltip
               :enterable="false"
@@ -1819,7 +1819,7 @@ const checkAlive = () => {
         </el-card>
       </el-col>
 
-      <div
+      <div class="remote-split-divider"
         :class="{
           line: tabPosition == 'left',
           lineVertical: tabPosition == 'top',
@@ -1827,7 +1827,7 @@ const checkAlive = () => {
         @mousedown="lineMousedown"
       />
 
-      <el-col
+      <el-col class="remote-tools-column"
         :span="tabPosition == 'left' ? 12 : 24"
         :style="{
           flexBasis:
