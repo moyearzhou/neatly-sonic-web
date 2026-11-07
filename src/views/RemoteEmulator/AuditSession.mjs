@@ -1,16 +1,22 @@
+import { createAuditEncoder } from './AuditCapture.mjs';
+import { createAuditRequests } from './AuditRequests.mjs';
+export { encodeJpeg } from './AuditCapture.mjs';
+
 // Audit identity outlives socket reconnects; a new page opens a new logical session.
-export function createAuditSession({ api, parentId, source, frameAt, ready, now = Date.now, hidden = () => document.hidden, encode = encodeJpeg }) {
+export function createAuditSession({ api, parentId, source, frameAt, ready, now = Date.now, hidden = () => document.hidden, encode, requestTimeoutMs = 10000, encoderFactory = createAuditEncoder }) {
   let root = parentId || null, child = null, sequence = 0, policy = null, disposed = false;
   let sampleTimer, heartbeatTimer, busy = false, state = 'WAITING', lastUploaded = 0;
-  const post = async (path, body) => {
-    const r = await api.post(`/controller/audit/sessions${path}`, body);
-    if (r.code !== 2000) throw new Error('审计会话请求失败');
-    return r.data;
-  };
+  const requests = createAuditRequests(api, requestTimeoutMs);
+  const post = requests.post;
+  const encoder = encode ? null : encoderFactory();
+  const capture = encode || ((element, value) => encoder.encode(element, value));
+  let beating = false;
   const beat = async () => {
-    if (!child || disposed) return;
+    if (!child || disposed || beating) return;
+    beating = true;
     try { policy = await post('/heartbeat', { sessionId: root, deviceSessionId: child, state }); }
-    catch { state = 'UPLOAD_FAILED'; }
+    catch { if (!disposed) state = 'UPLOAD_FAILED'; }
+    finally { beating = false; }
   };
   const sample = async () => {
     if (disposed || !child || busy || !policy) return;
@@ -21,11 +27,11 @@ export function createAuditSession({ api, parentId, source, frameAt, ready, now 
     if (capturedAt - lastUploaded < policy.sampleSeconds * 1000) return;
     busy = true;
     try {
-      const jpeg = await encode(source(), policy);
-      if (disposed) return;
+      const jpeg = await capture(source(), policy);
+      if (disposed || hidden() || !policy.captureEnabled || !ready()) return;
       await post('/frame', { sessionId: root, deviceSessionId: child, sequence: ++sequence, capturedAt, jpeg });
-      lastUploaded = capturedAt; state = 'CAPTURING';
-    } catch { state = 'UPLOAD_FAILED'; }
+      if (!disposed) { lastUploaded = capturedAt; state = 'CAPTURING'; }
+    } catch { if (!disposed) state = 'UPLOAD_FAILED'; }
     finally { busy = false; }
   };
   return {
@@ -36,6 +42,7 @@ export function createAuditSession({ api, parentId, source, frameAt, ready, now 
       let result;
       try { result = await post('/connect', { sessionId: root, deviceSessionId: child, deviceId }); }
       catch (error) {
+        if (disposed) throw error;
         // A timeout-ended child cannot be resumed. Keep its history and start a new segment.
         if (!child) throw error;
         child = null;
@@ -51,22 +58,9 @@ export function createAuditSession({ api, parentId, source, frameAt, ready, now 
     },
     async close() {
       disposed = true; clearInterval(sampleTimer); clearInterval(heartbeatTimer);
+      encoder?.close(); requests.cancel();
       if (root && (!parentId || child)) try { await post('/close', { sessionId: root, ...(parentId ? { deviceSessionId: child } : {}) }); } catch { /* Server timeout closes abandoned sessions. */ }
     },
     sample, beat, get state() { return state; },
   };
-}
-export async function encodeJpeg(element, policy) {
-  if (!element) throw new Error('没有可用画面');
-  const w = element.videoWidth || element.width, h = element.videoHeight || element.height;
-  if (!w || !h) throw new Error('画面尚未就绪');
-  const scale = Math.min(1, policy.maxDimension / Math.max(w, h));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
-  canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', policy.jpegQuality / 100));
-  if (!blob || blob.size > 1048576) throw new Error('截图过大或编码失败');
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader(); reader.onload = () => resolve(reader.result.split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob);
-  });
 }

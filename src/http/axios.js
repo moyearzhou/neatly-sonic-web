@@ -29,6 +29,7 @@ if (process.env.NODE_ENV === 'production') {
   baseURL = '/server/api';
 }
 const $http = axios.create();
+$http.CancelToken = axios.CancelToken;
 baseURL = baseURL.replace(':80/', '/');
 $http.defaults.baseURL = baseURL;
 // $http.defaults.timeout = 20000;
@@ -85,6 +86,7 @@ $http.interceptors.response.use(
     return response.data;
   },
   (err) => {
+    if (axios.isCancel(err)) return Promise.reject(err);
     if ([502, 503, 504].includes(err.response?.status)) {
       ElMessage.info({
         message: $tc('dialog.ready'),

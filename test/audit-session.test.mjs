@@ -57,3 +57,57 @@ test('a late connect after navigation closes only its child and never starts sam
   assert.equal(calls.filter(c => c.path.endsWith('/frame')).length, 0);
   await assert.rejects(s.connect(1), /已关闭/);
 });
+
+test('hung frame request times out, cancels transport, and permits a later sample', async () => {
+  let hang = true, cancelled = 0; const frames = [];
+  const api = {
+    CancelToken: { source() { return { token: {}, cancel() { cancelled++; } }; } },
+    async post(path, body, options) {
+      if (path.endsWith('/frame')) {
+        frames.push({ body, options }); if (hang) return new Promise(() => {});
+      }
+      return { code: 2000, data: path.endsWith('/connect') ? { deviceSessionId: 'c', ticket: 't', policy: { captureEnabled: true, sampleSeconds: 2 } } : { id: 'r' } };
+    },
+  };
+  const s = createAuditSession({ api, source: () => ({}), frameAt: Date.now, ready: () => true, hidden: () => false, encode: async () => 'jpeg', requestTimeoutMs: 20 });
+  try {
+    await s.connect(1); const pending = s.sample(); await s.sample(); await pending;
+    assert.equal(frames.length, 1); assert.equal(s.state, 'UPLOAD_FAILED'); assert.equal(cancelled, 1);
+    assert.equal(frames[0].options.timeout, 20); assert.ok(frames[0].options.cancelToken);
+    hang = false; await s.sample(); assert.equal(s.state, 'CAPTURING'); assert.equal(frames.length, 2);
+  } finally { await s.close(); }
+});
+test('close immediately cancels an upload and encoder, heartbeat requests never overlap', async () => {
+  const calls = []; let cancelled = 0, closed = 0, resolveFrame;
+  const api = {
+    CancelToken: { source() { return { token: {}, cancel() { cancelled++; } }; } },
+    async post(path) {
+      calls.push(path);
+      if (path.endsWith('/heartbeat')) return new Promise(() => {});
+      if (path.endsWith('/frame')) { resolveFrame?.(); return new Promise(() => {}); }
+      return { code: 2000, data: path.endsWith('/connect') ? { deviceSessionId: 'c', ticket: 't', policy: { captureEnabled: true, sampleSeconds: 2 } } : { id: 'r' } };
+    },
+  };
+  const s = createAuditSession({ api, source: () => ({}), frameAt: Date.now, ready: () => true, hidden: () => false,
+    encoderFactory: () => ({ encode: async () => 'jpeg', close() { closed++; } }) });
+  await s.connect(1); const beat = s.beat(); await s.beat();
+  const uploading = new Promise(done => { resolveFrame = done; }); const sample = s.sample(); await uploading;
+  await s.close(); await Promise.all([sample, beat]);
+  assert.equal(closed, 1); assert.equal(cancelled, 2);
+  assert.equal(calls.filter(p => p.endsWith('/heartbeat')).length, 1);
+});
+test('a reconnect failure after page close cannot create a replacement audit session', async () => {
+  let rejectReconnect, connects = 0; const calls = [];
+  const s = createAuditSession({ api: { async post(path) {
+    calls.push(path);
+    if (path.endsWith('/connect')) {
+      if (++connects === 2) return new Promise((_, reject) => { rejectReconnect = reject; });
+      return { code: 2000, data: { deviceSessionId: 'c', ticket: 't', policy: {} } };
+    }
+    return { code: 2000, data: { id: 'r' } };
+  } }, source: () => ({}), frameAt: Date.now, ready: () => true, hidden: () => false });
+  await s.connect(1); const reconnect = s.connect(1); await s.close();
+  rejectReconnect(new Error('offline')); await assert.rejects(reconnect, /offline/);
+  assert.equal(calls.filter(p => p === '/controller/audit/sessions').length, 1);
+  assert.equal(connects, 2);
+});
