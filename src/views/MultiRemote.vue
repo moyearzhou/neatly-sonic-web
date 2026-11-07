@@ -3,7 +3,7 @@ import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import axios from '../http/axios';
-import { parseDeviceIds, remoteTileUrl } from './MultiRemote.mjs';
+import { parseDeviceIds, remoteTileUrl, fitTileColumns, resizeTileColumns } from './MultiRemote.mjs';
 const route = useRoute(), router = useRouter();
 const columns = ref(2), tiles = ref([]), loading = ref(true), stage = ref(null), cinema = ref(false);
 const displayOptions = ref({ controls: true, navigation: true, shell: true });
@@ -19,11 +19,50 @@ watch([autoHideHeaders, showDeviceNames], ([autoHide, names]) => {
     localStorage.setItem('multiRemote.showDeviceNames', String(names));
   } catch { /* Keep the current window preference. */ }
 });
-const gridStyle = computed(() => ({ gridTemplateColumns: cinema.value
-  ? `repeat(${Math.max(1, tiles.value.length)}, minmax(0, 1fr))`
-  : `repeat(${columns.value}, minmax(320px, 1fr))` }));
+const grid = ref(null), gridSize = ref({ width: 0, height: 0 });
+const manualLayout = ref(null), resizing = ref(false);
+let gridObserver, dividerDrag;
+const tileWidths = computed(() => {
+  if (manualLayout.value?.widths.length === tiles.value.length) {
+    const gap = Math.max(0, tiles.value.length - 1) * 2;
+    return manualLayout.value.widths.map((width) => width * Math.max(1, gridSize.value.width - gap) / Math.max(1, manualLayout.value.viewportWidth - gap));
+  }
+  return fitTileColumns(gridSize.value.width, gridSize.value.height - (showDeviceNames.value ? 34 : 0), tiles.value.map((tile) => tile.ratio), displayOptions.value);
+});
+const dividers = computed(() => {
+  const widths = tileWidths.value;
+  let left = Math.max(0, (gridSize.value.width - widths.reduce((sum, width) => sum + width, 0) - (widths.length - 1) * 2) / 2);
+  return widths.slice(0, -1).map((width, index) => { left += width + 2; return { index, left: left - 1 }; });
+});
+const resetLayout = () => { manualLayout.value = null; };
+const startDivider = (event, index) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.currentTarget.setPointerCapture(event.pointerId);
+  dividerDrag = { index, pointer: event.pointerId, x: event.clientX, widths: [...tileWidths.value] };
+  resizing.value = true;
+};
+const moveDivider = (event) => {
+  if (dividerDrag?.pointer !== event.pointerId) return;
+  const { index, x, widths } = dividerDrag;
+  // Resize only presentation. Keep the same browsing contexts and device sessions.
+  manualLayout.value = { widths: resizeTileColumns(widths, index, event.clientX - x), viewportWidth: gridSize.value.width };
+};
+const stopDivider = () => { dividerDrag = null; resizing.value = false; };
+const gridStyle = computed(() => {
+  if (!cinema.value) return { gridTemplateColumns: `repeat(${columns.value}, minmax(320px, 1fr))` };
+  return { gridTemplateColumns: tileWidths.value.map((width) => `${width}px`).join(' ') };
+});
 let disposed = false;
 const frames = new Map();
+const receiveTileRatio = (event) => {
+  if (event.origin !== window.location.origin || event.data?.type !== 'remote-tile-ratio') return;
+  const ratio = event.data.ratio;
+  if (!Number.isFinite(ratio) || ratio < 0.1 || ratio > 10) return;
+  // Trust only a live iframe owned by this grid, never a device ID from a message.
+  const tile = tiles.value.find((item) => frames.get(item.id)?.contentWindow === event.source);
+  if (tile) tile.ratio = ratio;
+};
 const syncTile = (tile) => {
   const target = frames.get(tile.id)?.contentWindow;
   target?.postMessage({ type: 'remote-tile-cinema', open: cinema.value, options: { ...displayOptions.value } }, window.location.origin);
@@ -56,10 +95,16 @@ const remove = (id) => {
   // Removing the browsing context closes its device sockets; other tiles keep their connections.
   tiles.value = tiles.value.filter((tile) => tile.id !== id);
   frames.delete(id);
+  resetLayout(); stopDivider();
   router.replace({ query: { devices: tiles.value.map((tile) => tile.id).join(',') } });
 };
 onMounted(async () => {
   document.addEventListener('fullscreenchange', fullscreenChanged);
+  window.addEventListener('message', receiveTileRatio);
+  gridObserver = new ResizeObserver(() => {
+    gridSize.value = { width: grid.value.clientWidth, height: grid.value.clientHeight };
+  });
+  gridObserver.observe(grid.value);
   const ids = parseDeviceIds(route.query.devices);
   const loaded = await Promise.all(ids.map(async (id) => {
     try {
@@ -72,7 +117,7 @@ onMounted(async () => {
   }));
   if (!disposed) { tiles.value = loaded; loading.value = false; }
 });
-onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscreenchange', fullscreenChanged); frames.clear(); });
+onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscreenchange', fullscreenChanged); window.removeEventListener('message', receiveTileRatio); gridObserver?.disconnect(); frames.clear(); });
 </script>
 <template>
   <main ref="stage" class="multi-remote" :class="{ cinema, 'auto-hide-headers': cinema && autoHideHeaders }">
@@ -85,13 +130,14 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
         <el-checkbox v-model="displayOptions.controls">操作按钮</el-checkbox>
         <el-checkbox v-model="displayOptions.navigation">底部导航</el-checkbox>
         <el-checkbox v-model="displayOptions.shell">手机外框</el-checkbox>
+        <el-button v-if="manualLayout" size="small" @click="resetLayout">恢复自动布局</el-button>
       </template>
       <el-checkbox v-model="showDeviceNames">设备名称栏</el-checkbox>
       <el-checkbox v-model="autoHideHeaders">全屏顶部自动隐藏</el-checkbox>
       <el-radio-group v-if="!cinema" v-model="columns" size="small"><el-radio-button v-for="n in [1, 2, 3, 4]" :key="n" :label="n">{{ n }} 列</el-radio-button></el-radio-group>
     </header>
     <el-empty v-if="!loading && !tiles.length" description="请在设备中心选择设备，点击“同屏远控”" />
-    <div v-loading="loading" class="multi-grid" :style="gridStyle">
+    <div ref="grid" v-loading="loading" class="multi-grid" :class="{ resizing }" :style="gridStyle">
       <section v-for="tile in tiles" :key="tile.id" class="multi-tile">
         <header v-show="showDeviceNames" class="tile-toolbar">
           <strong :title="tile.name">{{ tile.name }}</strong>
@@ -102,6 +148,11 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
         <!-- Isolated documents preserve legacy canvas IDs, keyboard focus and per-device cleanup. -->
         <iframe v-else @load="syncTile(tile)" :ref="(node) => node ? frames.set(tile.id, node) : frames.delete(tile.id)" :src="tile.url" :title="tile.name + '远程控制'" allow="fullscreen; clipboard-read; clipboard-write" allowfullscreen />
       </section>
+      <template v-if="cinema">
+        <div v-for="divider in dividers" :key="divider.index" class="tile-divider" :style="{ left: divider.left + 'px' }"
+          role="separator" aria-orientation="vertical" aria-label="拖动调整两侧设备宽度，双击恢复自动布局" title="拖动调整宽度，双击恢复自动布局"
+          @pointerdown="startDivider($event, divider.index)" @pointermove="moveDivider" @pointerup="stopDivider" @pointercancel="stopDivider" @lostpointercapture="stopDivider" @dblclick="resetLayout" />
+      </template>
     </div>
   </main>
 </template>
@@ -117,7 +168,11 @@ iframe { border: 0; display: block; width: 100%; flex: 1; min-height: 0; }
 .cinema { background: #202124; }
 .cinema .multi-toolbar { padding: 5px 10px; gap: 12px; background: #f5f7fa; min-height: 36px; box-sizing: border-box; }
 .cinema .multi-toolbar > span { display: none; }
-.cinema .multi-grid { grid-auto-rows: 100%; padding: 0; gap: 2px; min-height: 0; overflow: hidden; flex: 1; }
+.cinema .multi-grid { position: relative; grid-auto-rows: 100%; padding: 0; gap: 2px; min-height: 0; overflow: hidden; flex: 1; justify-content: center; }
+.tile-divider { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; z-index: 10; cursor: col-resize; touch-action: none; }
+.tile-divider::after { content: ''; position: absolute; inset: 0 5px; background: #409eff; opacity: 0; transition: opacity .15s; }
+.tile-divider:hover::after, .resizing .tile-divider::after { opacity: 1; }
+.resizing { user-select: none; cursor: col-resize; }
 .cinema .multi-tile { border: 0; border-radius: 0; background: #202124; }
 .cinema .tile-toolbar { padding: 3px 8px; min-height: 34px; box-sizing: border-box; }
 /* Overlay only the headers while revealing them; resizing or remounting an

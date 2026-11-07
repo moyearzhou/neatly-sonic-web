@@ -18,3 +18,26 @@ export function fitTileScreen(viewWidth, viewHeight, pixelWidth, pixelHeight, op
   const scale = Math.min(width / ratio, height);
   return { width: Math.max(1, Math.floor(scale * ratio)), height: Math.max(1, Math.floor(scale)) };
 }
+
+// Give mixed portrait/landscape devices the same image height. Equal-width
+// columns waste the phone's horizontal space while constraining a wide tablet.
+export function fitTileColumns(viewWidth, viewHeight, ratios, options = {}) {
+  if (!ratios.length) return [];
+  const valid = ratios.map((ratio) => Number.isFinite(ratio) && ratio >= 0.1 && ratio <= 10 ? ratio : 0.5);
+  const shell = options.shell === false ? 0 : 8;
+  const horizontal = (options.controls === false ? 0 : 44) + shell + 8;
+  const vertical = (options.navigation === false ? 0 : 44) + shell + 8;
+  const available = Math.max(0, viewWidth - (valid.length - 1) * 2 - horizontal * valid.length);
+  const height = Math.max(0, Math.min(viewHeight - vertical, available / valid.reduce((sum, ratio) => sum + ratio, 0)));
+  return valid.map((ratio) => Math.max(1, height * ratio + horizontal));
+}
+
+export function resizeTileColumns(widths, index, delta) {
+  const next = [...widths];
+  const pair = widths[index] + widths[index + 1];
+  const minimum = Math.min(160, pair / 3);
+  const left = Math.max(minimum, Math.min(pair - minimum, widths[index] + delta));
+  next[index] = left;
+  next[index + 1] = pair - left;
+  return next;
+}

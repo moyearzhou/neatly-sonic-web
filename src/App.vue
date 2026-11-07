@@ -11,12 +11,19 @@ import { fitTileScreen } from './views/MultiRemote.mjs';
 const route = useRoute();
 const tileTools = ref(false), tileCinema = ref(false);
 const displayOptions = ref({ controls: true, navigation: true, shell: true });
-let tileMutation, tileAnimation;
+let tileMutation, tileAnimation, reportedRatio;
 const updateTileSize = () => {
-  if (!tile.value || !tileCinema.value) return;
+  if (!tile.value) return;
   const surface = [...document.querySelectorAll('.remote-screen, .phone-display canvas')].find((node) => getComputedStyle(node).display !== 'none');
   if (!surface) return;
-  const size = fitTileScreen(window.innerWidth, window.innerHeight, surface.videoWidth || surface.width, surface.videoHeight || surface.height, displayOptions.value);
+  const width = surface.videoWidth || surface.width, height = surface.videoHeight || surface.height;
+  const ratio = width / height;
+  if (Number.isFinite(ratio) && ratio > 0 && ratio !== reportedRatio) {
+    reportedRatio = ratio;
+    window.parent.postMessage({ type: 'remote-tile-ratio', ratio }, window.location.origin);
+  }
+  if (!tileCinema.value) return;
+  const size = fitTileScreen(window.innerWidth, window.innerHeight, width, height, displayOptions.value);
   const style = document.documentElement.style;
   style.setProperty('--tile-screen-width', `${size.width}px`);
   style.setProperty('--tile-screen-height', `${size.height}px`);
@@ -50,7 +57,7 @@ onMounted(() => {
   // Decoders can change canvas dimensions after rotation; observe attributes and
   // late-mounted surfaces without inspecting pixels or adding work per video frame.
   tileMutation = new MutationObserver((records) => {
-    if (tileCinema.value && records.some((record) => record.type === 'childList'
+    if (tile.value && records.some((record) => record.type === 'childList'
       || record.oldValue !== record.target.getAttribute(record.attributeName))) scheduleTileSize();
   });
   tileMutation.observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['width', 'height'] });
