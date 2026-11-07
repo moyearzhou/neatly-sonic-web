@@ -18,3 +18,14 @@ export function mapIosPointer(event, rect, canvas, driverWidth, driverHeight, ca
     y: Math.max(0, Math.min(height - 1, Math.floor((event.clientY - rect.top) * height / rect.height))),
   };
 }
+
+export function iosContentRect(canvas, rect) {
+  // getBoundingClientRect includes the decorative bezel; input maps to pixels
+  // inside the canvas, including when the entire remote panel is scaled.
+  const scaleX = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1;
+  const scaleY = canvas.offsetHeight ? rect.height / canvas.offsetHeight : 1;
+  const left = (canvas.clientLeft || 0) * scaleX;
+  const top = (canvas.clientTop || 0) * scaleY;
+  return { left: rect.left + left, top: rect.top + top,
+    width: rect.width - 2 * left, height: rect.height - 2 * top };
+}

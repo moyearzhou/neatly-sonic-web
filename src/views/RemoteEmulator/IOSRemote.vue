@@ -27,7 +27,9 @@ import {
 } from 'vue';
 import { useStore } from 'vuex';
 import axios from '@/http/axios';
-import { isIosTap, mapIosPointer } from './IOSPointer.mjs';
+import { isIosTap, mapIosPointer, iosContentRect } from './IOSPointer.mjs';
+import { createIosLiveTouch } from './IOSLiveTouch.mjs';
+import { createIosKeyboard } from './IOSKeyboard.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
 import { createIosRecovery, probeIosDevice } from './IOSRecovery.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
@@ -518,7 +520,57 @@ const setImgData = (data) => {
   };
   isShowImg.value = true;
 };
+const liveTouchEnabled = ref(false);
+const liveTouchActive = ref(false);
+const liveTouchPending = ref(false);
+const liveTouchDetail = ref('需在越狱设备安装兼容触控服务');
+const liveTouch = createIosLiveTouch({ send: packet => {
+  if (packet.type === 'touchMove' && websocket?.bufferedAmount > 16384) return;
+  sendIfOpen(websocket, JSON.stringify(packet));
+} });
+const touchPreferenceKey = () => `ios-live-touch:${device.value.udId}`;
+const setLiveTouchMode = (enabled) => {
+  cancelLivePointer(); pointerDown = null; clearInterval(loop); isLongPress = false;
+  liveTouchPending.value = true;
+  sendIfOpen(websocket, JSON.stringify({ type: 'iosTouchMode', enabled }));
+  localStorage.setItem(touchPreferenceKey(), String(enabled));
+};
+const livePoint = (event) => {
+  const canvas = document.getElementById('iosCap');
+  const rect = iosContentRect(canvas, frameRect(canvas, document.fullscreenElement));
+  const point = mapIosPointer(event, rect, canvas, imgWidth, imgHeight, location.value);
+  const landscape = canvas.width > canvas.height;
+  const width = landscape ? Math.max(imgWidth, imgHeight) : Math.min(imgWidth, imgHeight);
+  const height = landscape ? Math.min(imgWidth, imgHeight) : Math.max(imgWidth, imgHeight);
+  return { x: point.x, y: point.y, width, height, rotation: directionStatus.value === -1 ? 0 : directionStatus.value };
+};
+let livePointerId = null;
+const cancelLivePointer = () => { liveTouch.cancel(); livePointerId = null; };
+const visibilityLivePointer = () => { if (document.hidden) cancelLivePointer(); };
+const livePointerDown = event => {
+  if (!liveTouchActive.value || event.button !== 0 || livePointerId !== null) return;
+  const canvas = event.currentTarget;
+  if (!withinFrame(event, iosContentRect(canvas, frameRect(canvas, document.fullscreenElement)))) return;
+  livePointerId = event.pointerId;
+  canvas.setPointerCapture(event.pointerId);
+  liveTouch.down(livePoint(event));
+};
+const livePointerMove = event => {
+  if (liveTouch.held && livePointerId === event.pointerId) liveTouch.move(livePoint(event));
+};
+const livePointerUp = event => {
+  if (livePointerId !== event.pointerId) return;
+  if (liveTouch.held) liveTouch.up(livePoint(event));
+  livePointerId = null;
+  keyboard.focus();
+  if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+};
+window.addEventListener('blur', cancelLivePointer);
+document.addEventListener('visibilitychange', visibilityLivePointer);
 const stopConnections = () => {
+  cancelLivePointer();
+  liveTouchActive.value = false;
+  liveTouchPending.value = false;
   libraryInstalling.value = false;
   connectionRevision += 1;
   endpointAbort?.abort();
@@ -782,6 +834,21 @@ const screenWebsocketOnmessage = (message) => {
 };
 const websocketOnmessage = (message) => {
   switch (JSON.parse(message.data).msg) {
+    case 'iosTextResult': {
+      const result = JSON.parse(message.data);
+      if (result.status === 'error') ElMessage.error(result.detail);
+      break;
+    }
+    case 'iosTouchMode': {
+      const result = JSON.parse(message.data);
+      cancelLivePointer(); pointerDown = null;
+      liveTouchActive.value = result.active;
+      liveTouchEnabled.value = result.active;
+      liveTouchPending.value = false;
+      liveTouchDetail.value = result.detail;
+      if (!result.active && result.detail !== 'WDA') ElMessage.warning(result.detail);
+      break;
+    }
     case 'iosConnection': {
       const state = JSON.parse(message.data).state;
       if (state === 'expired') {
@@ -839,6 +906,7 @@ const websocketOnmessage = (message) => {
       break;
     }
     case 'rotation': {
+      cancelLivePointer(); pointerDown = null; clearInterval(loop); isLongPress = false;
       const d = JSON.parse(message.data).value;
       if (directionStatus.value !== d) {
         if (d !== -1) {
@@ -902,6 +970,8 @@ const websocketOnmessage = (message) => {
         imgWidth = JSON.parse(message.data).width;
         imgHeight = JSON.parse(message.data).height;
         isDriverFinish.value = true;
+        liveTouchEnabled.value = localStorage.getItem(touchPreferenceKey()) === 'true';
+        if (liveTouchEnabled.value) setLiveTouchMode(true);
         switchScreen();
         remoteWDAPort.value = JSON.parse(message.data).wda;
         pocoPaneRef.value.setSize(
@@ -949,29 +1019,15 @@ const websocketOnmessage = (message) => {
     }
   }
 };
-const inputValue = ref('');
 const inputBox = ref(null);
 const inputBoxStyle = ref({});
 const paste = ref('');
-const changeInputHandle = () => {
-  if (inputValue.value) {
-    sendIfOpen(websocket,
-      JSON.stringify({
-        type: 'send',
-        detail: inputValue.value,
-      })
-    );
-    inputValue.value = '';
-  }
-};
-const deleteInputHandle = () => {
-  sendIfOpen(websocket,
-    JSON.stringify({
-      type: 'send',
-      detail: '\u007F',
-    })
-  );
-};
+const keyboard = createIosKeyboard({
+  input: () => inputBox.value,
+  send: packet => sendIfOpen(websocket, JSON.stringify(packet)),
+  activity: () => { idleCount.value = 0; activeTime = Date.now(); },
+  error: message => ElMessage.error(message),
+});
 const setPasteboard = (text) => {
   sendIfOpen(websocket,
     JSON.stringify({
@@ -1003,6 +1059,7 @@ const stopPerfmon = () => {
   );
 };
 const mouseup = (event) => {
+  if (liveTouchActive.value || liveTouchPending.value) return;
   clearInterval(loop);
   time = 0;
   if (!pointerDown) return;
@@ -1025,7 +1082,7 @@ const mouseup = (event) => {
           point: `${x},${y}`,
         })
       );
-      inputBox.value.focus();
+      keyboard.focus();
     }
   } else {
     sendIfOpen(websocket,
@@ -1037,7 +1094,7 @@ const mouseup = (event) => {
         pointB: `${x},${y}`,
       })
     );
-    inputBox.value.focus();
+    keyboard.focus();
   }
   isLongPress = false;
 };
@@ -1047,6 +1104,7 @@ const mouseleave = () => {
   isLongPress = false;
 };
 const mousedown = (event) => {
+  if (liveTouchActive.value || liveTouchPending.value) return;
   const surface = document.getElementById('iosCap');
   if (!withinFrame(event, frameRect(surface, document.fullscreenElement))) return;
   pointerDown = { clientX: event.clientX, clientY: event.clientY, startedAt: performance.now() };
@@ -1314,6 +1372,8 @@ const close = () => {
   window.close();
 };
 onBeforeUnmount(() => {
+  window.removeEventListener('blur', cancelLivePointer);
+  document.removeEventListener('visibilitychange', visibilityLivePointer);
   deviceRequestRevision += 1;
   recovery.close();
 });
@@ -1568,21 +1628,34 @@ const checkAlive = () => {
             </div>
           </template>
           <div class="remote-display-area" style="margin-right: 40px; text-align: center">
-            <div>
-              <input
+            <div id="iosStage" class="remote-screen-stage">
+              <textarea
                 ref="inputBox"
-                v-model="inputValue"
                 class="input-box"
-                type="text"
+                rows="1"
                 :style="inputBoxStyle"
-                @input="changeInputHandle"
-                @keyup.delete="deleteInputHandle"
+                aria-label="iOS 远控键盘输入"
+                autocomplete="off"
+                autocapitalize="off"
+                :spellcheck="false"
+                @input="keyboard.input"
+                @paste="keyboard.paste"
+                @compositionstart="keyboard.compositionStart"
+                @compositionend="keyboard.compositionEnd"
+                @keydown="keyboard.keydown"
+                @blur="keyboard.blur"
               />
               <canvas
                 id="iosCap"
                 class="remote-screen"
                 :style="canvasRectInfo"
-                style="display: inline-block"
+                style="display: inline-block; touch-action: none"
+                @pointerdown="livePointerDown"
+                @pointermove="livePointerMove"
+                @pointerup="livePointerUp"
+                @pointercancel="cancelLivePointer"
+                @lostpointercapture="cancelLivePointer"
+                @contextmenu.prevent
                 @mouseup="mouseup"
                 @mousedown="mousedown"
                 @mouseleave="mouseleave"
@@ -1602,7 +1675,18 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div class="remote-side-tools" style="position: absolute; right: 5px; top: 10px">
-            <div><RemoteFullscreen :target-id="'iosCap'" :disabled="!connectionReady || loading" /></div>
+            <div><RemoteFullscreen :target-id="'iosStage'" :disabled="!connectionReady || loading" /></div>
+            <el-tooltip :content="liveTouchActive ? '关闭越狱连续触控' : `开启越狱连续触控：${liveTouchDetail}`"
+              :placement="tabPosition == 'left' ? 'right' : 'left'" :enterable="false" :offset="15">
+              <div style="margin-top: 4px">
+                <el-button size="small" :type="liveTouchActive ? 'primary' : 'info'" circle
+                  :loading="liveTouchPending" :disabled="!isDriverFinish || !connectionReady || liveTouchPending"
+                  :aria-pressed="liveTouchActive" aria-label="越狱连续触控"
+                  @click="setLiveTouchMode(!liveTouchActive)">
+                  <el-icon :size="12" style="vertical-align: middle"><Pointer /></el-icon>
+                </el-button>
+              </div>
+            </el-tooltip>
             <el-tooltip
               :enterable="false"
               effect="dark"

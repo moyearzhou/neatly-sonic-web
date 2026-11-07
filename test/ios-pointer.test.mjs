@@ -27,3 +27,9 @@ test('portrait initialization and pointer boundaries remain within the screen', 
     {left: 0, top: 0, width: 405, height: 540}, {width: 810, height: 1080}, 810, 1080),
   {x: 809, y: 0});
 });
+
+test('decorative canvas border is excluded from device coordinates even when scaled', async () => {
+  const { iosContentRect } = await import('../src/views/RemoteEmulator/IOSPointer.mjs');
+  assert.deepEqual(iosContentRect({ offsetWidth: 381, offsetHeight: 818, clientLeft: 3, clientTop: 3 },
+    { left: 10, top: 20, width: 762, height: 1636 }), { left: 16, top: 26, width: 750, height: 1624 });
+});
