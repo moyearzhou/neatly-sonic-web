@@ -20,7 +20,7 @@ watch(() => current.value.row?.id, load, { immediate: true });
 onBeforeUnmount(() => loader.dispose());
 </script>
 <template><section class="replay-tile">
-  <header><strong>{{ device.target }}</strong><span>{{ displayed?.storage_state === 'ARCHIVED' ? '归档画面（有损）' : '采样截图' }}</span></header>
+  <header><strong :title="device.target">{{ device.target }}</strong><span>{{ displayed?.storage_state === 'ARCHIVED' ? '归档画面（有损）' : '采样截图' }}</span></header>
   <div class="surface" v-loading="pending && !image">
     <img v-if="image" :src="image" :alt="device.target + '审计采样画面'" />
     <div v-else class="empty">{{ error || current.reason || '正在加载画面' }}<el-button v-if="error" type="text" @click="load">重试</el-button></div>
@@ -30,6 +30,6 @@ onBeforeUnmount(() => loader.dispose());
 </section></template>
 <style scoped>
 .replay-tile { border:1px solid #dcdfe6; border-radius:8px; overflow:hidden; background:#fff; min-width:0; }
-header { display:flex; justify-content:space-between; gap:12px; padding:12px; } header span, footer { font-size:12px; color:#606266; }
+header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; white-space:nowrap; } header strong { min-width:0; overflow:hidden; text-overflow:ellipsis; } header span { flex-shrink:0; } header span, footer { font-size:12px; color:#606266; }
 .surface { background:#171b22; height: min(55vh, 580px); display:flex; align-items:center; justify-content:center; } img { max-width:100%; max-height:100%; object-fit:contain; } .empty { color:#dcdfe6; text-align:center; padding:20px; } footer { padding:10px; overflow-wrap:anywhere; }
 </style>
