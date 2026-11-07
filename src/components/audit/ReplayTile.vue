@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import axios from '../../http/axios';
+import ReplayGesture from './ReplayGesture.vue';
 import { frameAt, createFrameLoader } from '../../views/AuditReplay.mjs';
-const props = defineProps({ device: Object, track: Object, time: Number });
+const props = defineProps({ device: Object, track: Object, time: Number, events: { type: Array, default: () => [] } });
 const image = ref(''), displayed = ref(null), error = ref(''), pending = ref(false);
 const current = computed(() => frameAt(props.track, props.time));
 const loader = createFrameLoader({
@@ -25,6 +26,7 @@ onBeforeUnmount(() => loader.dispose());
     <img v-if="image" :src="image" :alt="device.target + '审计采样画面'" />
     <div v-else class="empty">{{ error || current.reason || '正在加载画面' }}<el-button v-if="error" type="text" @click="load">重试</el-button></div>
   </div>
+  <ReplayGesture :events="events" :child="device.id" :time="time" />
   <footer v-if="displayed">采集：{{ new Date(displayed.time).toISOString() }} · 第 {{ displayed.frame_sequence }} 帧 · {{ time >= displayed.time ? '早于' : '晚于' }}当前 {{ (Math.abs(time - displayed.time) / 1000).toFixed(1) }} 秒</footer>
   <footer v-else>{{ current.reason }}</footer>
 </section></template>
