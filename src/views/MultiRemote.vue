@@ -7,6 +7,18 @@ import { parseDeviceIds, remoteTileUrl } from './MultiRemote.mjs';
 const route = useRoute(), router = useRouter();
 const columns = ref(2), tiles = ref([]), loading = ref(true), stage = ref(null), cinema = ref(false);
 const displayOptions = ref({ controls: true, navigation: true, shell: true });
+const autoHideHeaders = ref(true);
+const showDeviceNames = ref(true);
+try {
+  autoHideHeaders.value = localStorage.getItem('multiRemote.autoHideHeaders') !== 'false';
+  showDeviceNames.value = localStorage.getItem('multiRemote.showDeviceNames') !== 'false';
+} catch { /* Storage may be disabled. */ }
+watch([autoHideHeaders, showDeviceNames], ([autoHide, names]) => {
+  try {
+    localStorage.setItem('multiRemote.autoHideHeaders', String(autoHide));
+    localStorage.setItem('multiRemote.showDeviceNames', String(names));
+  } catch { /* Keep the current window preference. */ }
+});
 const gridStyle = computed(() => ({ gridTemplateColumns: cinema.value
   ? `repeat(${Math.max(1, tiles.value.length)}, minmax(0, 1fr))`
   : `repeat(${columns.value}, minmax(320px, 1fr))` }));
@@ -18,6 +30,12 @@ const syncTile = (tile) => {
   target?.postMessage({ type: 'remote-tile-tools', open: tile.tools }, window.location.origin);
 };
 const fullscreenChanged = () => { cinema.value = document.fullscreenElement === stage.value; };
+const leaveToolbar = (event) => {
+  const active = document.activeElement;
+  // Mouse-click focus must not pin the bar open after the pointer leaves;
+  // keyboard focus stays visible so the controls remain accessible.
+  if (event.currentTarget.contains(active) && !active.matches(':focus-visible')) active.blur();
+};
 const toggleFullscreen = async () => {
   if (cinema.value) {
     cinema.value = false;
@@ -57,8 +75,8 @@ onMounted(async () => {
 onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscreenchange', fullscreenChanged); frames.clear(); });
 </script>
 <template>
-  <main ref="stage" class="multi-remote" :class="{ cinema }">
-    <header class="multi-toolbar">
+  <main ref="stage" class="multi-remote" :class="{ cinema, 'auto-hide-headers': cinema && autoHideHeaders }">
+    <header class="multi-toolbar" tabindex="0" aria-label="同屏远控工具栏，移到顶部或聚焦展开" @pointerleave="leaveToolbar">
       <el-button size="small" @click="router.push('/Index/Devices')">返回设备中心</el-button>
       <strong>同屏远控 · {{ tiles.length }} 台设备</strong>
       <span>每台设备独立操作</span>
@@ -68,12 +86,14 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
         <el-checkbox v-model="displayOptions.navigation">底部导航</el-checkbox>
         <el-checkbox v-model="displayOptions.shell">手机外框</el-checkbox>
       </template>
+      <el-checkbox v-model="showDeviceNames">设备名称栏</el-checkbox>
+      <el-checkbox v-model="autoHideHeaders">全屏顶部自动隐藏</el-checkbox>
       <el-radio-group v-if="!cinema" v-model="columns" size="small"><el-radio-button v-for="n in [1, 2, 3, 4]" :key="n" :label="n">{{ n }} 列</el-radio-button></el-radio-group>
     </header>
     <el-empty v-if="!loading && !tiles.length" description="请在设备中心选择设备，点击“同屏远控”" />
     <div v-loading="loading" class="multi-grid" :style="gridStyle">
       <section v-for="tile in tiles" :key="tile.id" class="multi-tile">
-        <header class="tile-toolbar">
+        <header v-show="showDeviceNames" class="tile-toolbar">
           <strong :title="tile.name">{{ tile.name }}</strong>
           <el-button v-if="!tile.error" size="small" @click="tools(tile)">{{ tile.tools ? '收起工具' : '展开工具' }}</el-button>
           <el-button size="small" @click="remove(tile.id)">移除</el-button>
@@ -100,4 +120,13 @@ iframe { border: 0; display: block; width: 100%; flex: 1; min-height: 0; }
 .cinema .multi-grid { grid-auto-rows: 100%; padding: 0; gap: 2px; min-height: 0; overflow: hidden; flex: 1; }
 .cinema .multi-tile { border: 0; border-radius: 0; background: #202124; }
 .cinema .tile-toolbar { padding: 3px 8px; min-height: 34px; box-sizing: border-box; }
+/* Overlay only the headers while revealing them; resizing or remounting an
+   iframe on hover would move the touch surface during a gesture. */
+.auto-hide-headers { position: relative; overflow: hidden; }
+.auto-hide-headers .multi-toolbar { position: absolute; inset: 0 0 auto; z-index: 30; transform: translateY(calc(-100% + 8px)); border-bottom: 2px solid #409eff; transition: transform .15s ease; }
+.auto-hide-headers .multi-toolbar:hover,
+.auto-hide-headers .multi-toolbar:focus-within { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) {
+  .auto-hide-headers .multi-toolbar { transition: none; }
+}
 </style>
