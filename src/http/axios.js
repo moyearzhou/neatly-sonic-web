@@ -55,6 +55,7 @@ $http.interceptors.request.use(
 
 $http.interceptors.response.use(
   (response) => {
+    if (response.config.responseType === 'arraybuffer' && String(response.headers['content-type'] || '').startsWith('image/')) return response.data;
     switch (response.data.code) {
       case 2000:
         break;

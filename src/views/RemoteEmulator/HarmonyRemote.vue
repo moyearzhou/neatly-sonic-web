@@ -1,4 +1,5 @@
 <script setup>
+import { createAuditSession } from './AuditSession.mjs';
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -21,6 +22,8 @@ import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, Swit
 const { t } = useI18n();
 const route = useRoute(),
   router = useRouter();
+const auditSession = createAuditSession({ api: axios, parentId: route.query.auditSession, source: () => mseVideo.value?.videoWidth ? mseVideo.value : canvas.value, frameAt: () => lastFrameAt, ready: () => ready.value });
+onBeforeUnmount(() => { auditSession.close(); });
 const activeTab = ref('main'),
   screenshots = ref([]),
   ticker = ref(0),
@@ -381,10 +384,9 @@ async function connect() {
         disconnect();
       }
     );
-    const audit = await axios.post('/controller/audit/session', null, { params: { deviceId: device.value.id } });
+    const auditTicket = await auditSession.connect(device.value.id);
     if (disposed || revision !== connectionRevision) return;
-    if (audit.code !== 2000) throw new Error('无法创建审计会话');
-    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}?auditTicket=${encodeURIComponent(audit.data)}`);
+    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}?auditTicket=${encodeURIComponent(auditTicket)}`);
     socket.binaryType = 'arraybuffer';
     socket.onopen = () =>
       sendIfOpen(socket,

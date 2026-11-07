@@ -1,4 +1,5 @@
 <script setup>
+import { createAuditSession } from './AuditSession.mjs';
 /*
  *   sonic-client-web  Front end of Sonic cloud real machine platform.
  *   Copyright (C) 2022 SonicCloudOrg
@@ -91,6 +92,9 @@ const { t: $t } = useI18n();
 
 const { toClipboard } = useClipboard();
 const route = useRoute();
+let auditFrameAt = 0;
+const auditSession = createAuditSession({ api: axios, parentId: route.query.auditSession, source: () => screenMode.value === 'Scrcpy' ? document.getElementById('scrcpy-video') : document.getElementById('canvas'), frameAt: () => auditFrameAt, ready: () => controlReady.value });
+onBeforeUnmount(() => { auditSession.close(); });
 const store = useStore();
 const router = useRouter();
 const wifiList = ref([]);
@@ -462,6 +466,7 @@ const getVideoScreenshot = () => {
   }
   canvas.width = w;
   canvas.height = h;
+  auditFrameAt = Date.now();
   canvasCtx.drawImage(
     video,
     0,
@@ -557,10 +562,9 @@ const openSocket = async () => {
     const failed = () => {
       if (generation === connectionGeneration) failConnection('Agent 连接已断开，请检查网络后重连');
     };
-    const audit = await axios.post('/controller/audit/session', null, { params: { deviceId: device.value.id } });
+    const auditTicket = await auditSession.connect(device.value.id);
     if (generation !== connectionGeneration) return;
-    if (audit.code !== 2000) throw new Error('无法创建审计会话');
-    const auditQuery = `?auditTicket=${encodeURIComponent(audit.data)}`;
+    const auditQuery = `?auditTicket=${encodeURIComponent(auditTicket)}`;
     websocket = new WebSocket(`${endpoint}/websockets/android/${key}/${udId}/${token}${auditQuery}`);
     websocket.onopen = updateReady;
     websocket.onmessage = websocketOnmessage;
@@ -570,7 +574,7 @@ const openSocket = async () => {
       socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}`,
       node: 'scrcpy-video',
       onmessage: screenWebsocketOnmessage,
-      onframe: () => { imageReady = true; loading.value = false; updateReady(); },
+      onframe: () => { auditFrameAt = Date.now(); imageReady = true; loading.value = false; updateReady(); },
       onclose: failed,
       excuteMode: screenMode.value,
     });
@@ -737,6 +741,7 @@ const screenWebsocketOnmessage = (message) => {
       canvas.width = width;
       canvas.height = height;
       g.drawImage(img, 0, 0, width, height);
+      auditFrameAt = Date.now();
     };
     const u = URL.createObjectURL(blob);
     img.src = u;

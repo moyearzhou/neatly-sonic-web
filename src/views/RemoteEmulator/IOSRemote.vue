@@ -1,4 +1,5 @@
 <script setup>
+import { createAuditSession } from './AuditSession.mjs';
 /*
  *   sonic-client-web  Front end of Sonic cloud real machine platform.
  *   Copyright (C) 2022 SonicCloudOrg
@@ -87,6 +88,8 @@ const iosPerfRef = ref(null);
 const { t: $t } = useI18n();
 const { toClipboard } = useClipboard();
 const route = useRoute();
+const auditSession = createAuditSession({ api: axios, parentId: route.query.auditSession, source: () => document.getElementById('iosCap'), frameAt: () => lastFrameAt, ready: () => connectionReady.value });
+onBeforeUnmount(() => { auditSession.close(); });
 const store = useStore();
 const router = useRouter();
 const iFrameHeight = ref(0);
@@ -626,11 +629,10 @@ const openSocket = async (token) => {
     }
     connectionError.value = '正在启动远控服务';
     screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
-    const audit = await axios.post('/controller/audit/session', null, { params: { deviceId: device.value.id } });
+    const auditTicket = await auditSession.connect(device.value.id);
     if (revision !== connectionRevision || !recovery.valid(token)) return;
-    if (audit.code !== 2000) throw new Error('无法创建审计会话');
     const suffix = `${agent.value.secretKey}/${device.value.udId}/${localStorage.getItem('SonicToken')}`;
-    websocket = new WebSocket(`${endpoint}/websockets/ios/${suffix}?auditTicket=${encodeURIComponent(audit.data)}`);
+    websocket = new WebSocket(`${endpoint}/websockets/ios/${suffix}?auditTicket=${encodeURIComponent(auditTicket)}`);
     terminalWebsocket = new WebSocket(`${endpoint}/websockets/ios/terminal/${suffix}`);
     screenWebsocket = new WebSocket(`${endpoint}/websockets/ios/screen/${suffix}`);
     const updateReady = () => {

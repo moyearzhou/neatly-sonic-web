@@ -66,6 +66,7 @@ const gridStyle = computed(() => {
   return { gridTemplateColumns: tileWidths.value.map((width) => `${width}px`).join(' ') };
 });
 let disposed = false;
+let auditSessionId = null, auditHeartbeat;
 const frames = new Map();
 const receiveTileRatio = (event) => {
   if (event.origin !== window.location.origin || event.data?.type !== 'remote-tile-ratio') return;
@@ -117,19 +118,27 @@ onMounted(async () => {
     gridSize.value = { width: grid.value.clientWidth, height: grid.value.clientHeight };
   });
   gridObserver.observe(grid.value);
+  try {
+    const audit = await axios.post('/controller/audit/sessions', { mode: 'MULTI' });
+    if (audit.code !== 2000) throw new Error('无法创建审计会话');
+    auditSessionId = audit.data.id;
+    if (disposed) { await axios.post('/controller/audit/sessions/close', { sessionId: auditSessionId }); return; }
+    auditHeartbeat = setInterval(() => axios.post('/controller/audit/sessions/heartbeat', { sessionId: auditSessionId }).catch(() => {}), 15000);
+  } catch { ElMessage.error('无法创建审计会话，请刷新重试'); loading.value = false; return; }
   const ids = parseDeviceIds(route.query.devices);
   const loaded = await Promise.all(ids.map(async (id) => {
     try {
       const r = await axios.get('/controller/devices', { params: { id } });
       if (r.code !== 2000 || !r.data) throw new Error('设备不可用或无访问权限');
-      const url = remoteTileUrl(r.data);
+      const base = remoteTileUrl(r.data);
+      const url = base ? `${base}&auditSession=${encodeURIComponent(auditSessionId)}` : null;
       return { id, name: r.data.nickName || r.data.model || r.data.udId, url,
         error: !url ? '暂不支持此设备平台' : r.data.status !== 'ONLINE' ? '设备当前不空闲，请释放或上线后重试' : '', tools: false };
     } catch { return { id, name: `设备 #${id}`, error: '无法读取设备，请刷新或检查权限' }; }
   }));
   if (!disposed) { tiles.value = loaded; loading.value = false; }
 });
-onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscreenchange', fullscreenChanged); window.removeEventListener('message', receiveTileRatio); gridObserver?.disconnect(); frames.clear(); });
+onBeforeUnmount(() => { disposed = true; clearInterval(auditHeartbeat); if (auditSessionId) axios.post('/controller/audit/sessions/close', { sessionId: auditSessionId }).catch(() => {}); document.removeEventListener('fullscreenchange', fullscreenChanged); window.removeEventListener('message', receiveTileRatio); gridObserver?.disconnect(); frames.clear(); });
 </script>
 <template>
   <main ref="stage" class="multi-remote" :class="{ cinema, 'auto-hide-headers': cinema && autoHideHeaders }">

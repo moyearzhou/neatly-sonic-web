@@ -191,6 +191,8 @@ const getRoutes = () => [
     component: () => import('../views/Setting/Index.vue'),
     redirect: { name: 'Resources' },
     children: [
+      { path: 'AuditSessions', component: () => import('../views/AuditSessions.vue'), meta: { title: '操作会话' } },
+      { path: 'AuditSettings', component: () => import('../views/AuditSettings.vue'), meta: { title: '审计设置' } },
       {
         path: 'Audit',
         redirect: '/Setting/Audit/DEVICE',

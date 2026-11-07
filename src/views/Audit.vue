@@ -21,7 +21,7 @@ const load = async (p = 1) => {
   const current = ++revision; loading.value = true; error.value = ''; page.value = p;
   try {
     const response = await axios.get('/controller/audit/list', { params: {
-      ...filters.value, category: route.params.category || 'DEVICE', page: p, pageSize: 20,
+      ...filters.value, sessionId: route.query.sessionId, deviceSessionId: route.query.deviceSessionId, category: route.params.category || 'DEVICE', page: p, pageSize: 20,
       projectId: route.params.projectId || filters.value.projectId,
       start: dates.value?.[0] || undefined, end: dates.value?.[1] || undefined,
     } });
@@ -75,7 +75,7 @@ const saveProxies = async () => {
   try { const r = await axios.post('/controller/audit/proxies', { trustedProxies: trustedProxies.value }); if (r.code === 2000) { ElMessage.success('可信代理已更新'); await loadSettings(); } }
   finally { saving.value = false; }
 };
-watch(() => [route.params.category, route.params.projectId], () => { reset(); loadSettings(); }, { immediate: true });
+watch(() => [route.params.category, route.params.projectId, route.query.sessionId, route.query.deviceSessionId], () => { reset(); loadSettings(); }, { immediate: true });
 </script>
 <template>
   <el-card>
@@ -84,6 +84,7 @@ watch(() => [route.params.category, route.params.projectId], () => { reset(); lo
         <div><el-button v-if="settings.administrator" size="small" @click="showSettings = true">审计设置</el-button><el-button size="small" @click="load(page)">刷新</el-button></div>
       </div>
     </template>
+    <el-alert v-if="route.query.sessionId" :title="`当前按会话 ${route.query.sessionId} 筛选`" type="info" :closable="false" />
     <el-alert title="普通用户查看自己的记录；获授权的项目审计管理员可查看对应项目；平台管理员可查看全部。已受理不代表执行成功。" type="info" :closable="false" show-icon />
     <el-form inline size="small" class="audit-filters" @submit.prevent="load()">
       <el-form-item label="操作时间 (UTC)"><el-date-picker v-model="dates" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" start-placeholder="开始时间" end-placeholder="结束时间" /></el-form-item>
@@ -118,6 +119,7 @@ watch(() => [route.params.category, route.params.projectId], () => { reset(); lo
         <el-descriptions-item label="关联标识" :span="2">{{ detail.requestId }}</el-descriptions-item>
       </el-descriptions>
       <el-button v-if="hasExecution()" type="text" @click="openExecution">查看测试执行详情</el-button>
+      <el-button v-if="detail?.sessionId" type="text" @click="router.push({ path: '/Setting/AuditSessions', query: { id: detail.sessionId } })">查看所属操作会话</el-button>
       <p v-if="detail">操作内容：{{ summary(detail.detail) }}</p>
       <p>配置前后值及操作上下文（敏感字段不保存；代理链字段仅供核对，不等于已验证来源）</p><pre class="audit-detail">{{ formatted(detail?.detail) }}</pre>
     </el-dialog>
