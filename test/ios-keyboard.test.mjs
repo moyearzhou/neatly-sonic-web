@@ -67,3 +67,30 @@ test('large paste stays whole; oversized or disconnected input is reported witho
   paste('x'.repeat(10001));
   assert.equal(sent.length, 1); assert.equal(errors.length, 2);
 });
+
+test('native shortcuts map Ctrl editing to Command and preserve native modifiers', () => {
+  const sent = []; const keyboard = createIosKeyboard({ input: () => ({}), native: () => true, send: p => sent.push(p) });
+  let count = 0;
+  for (const event of [
+    { key: 'a', ctrlKey: true }, { key: 'c', metaKey: true }, { key: 'z', ctrlKey: true, shiftKey: true },
+    { key: 'y', ctrlKey: true }, { key: 'ArrowRight', shiftKey: true }, { key: 'Backspace', altKey: true },
+    { key: 'Tab' }, { key: 'Delete' },
+  ]) keyboard.keydown({ ...event, preventDefault() { count++; } });
+  assert.deepEqual(sent, [
+    { type: 'iosKey', key: 'a', modifiers: 16 }, { type: 'iosKey', key: 'c', modifiers: 16 },
+    { type: 'iosKey', key: 'z', modifiers: 18 }, { type: 'iosKey', key: 'z', modifiers: 18 },
+    { type: 'iosKey', key: 'ArrowRight', modifiers: 2 }, { type: 'iosKey', key: 'Backspace', modifiers: 8 },
+    { type: 'iosKey', key: 'Tab', modifiers: 0 }, { type: 'iosKey', key: 'Delete', modifiers: 0 },
+  ]);
+  assert.equal(count, 8);
+});
+test('local paste remains a paste event; device clipboard paste requires explicit Shift shortcut', () => {
+  const sent = []; let prevented = 0;
+  const keyboard = createIosKeyboard({ input: () => ({}), native: () => true, send: p => sent.push(p) });
+  keyboard.keydown({ key: 'v', ctrlKey: true, preventDefault() { prevented++; } });
+  assert.equal(sent.length, 0); assert.equal(prevented, 0);
+  keyboard.keydown({ key: 'v', ctrlKey: true, shiftKey: true, preventDefault() { prevented++; } });
+  assert.deepEqual(sent, [{ type: 'iosKey', key: 'v', modifiers: 16 }]);
+  keyboard.compositionStart(); keyboard.keydown({ key: 'a', ctrlKey: true });
+  assert.equal(sent.length, 1);
+});

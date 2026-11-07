@@ -30,6 +30,7 @@ import { useStore } from 'vuex';
 import axios from '@/http/axios';
 import { isIosTap, mapIosPointer, iosContentRect } from './IOSPointer.mjs';
 import { createIosLiveTouch } from './IOSLiveTouch.mjs';
+import { createIosMouse } from './IOSMouse.mjs';
 import { createIosKeyboard } from './IOSKeyboard.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
 import { createIosRecovery, probeIosDevice } from './IOSRecovery.mjs';
@@ -523,6 +524,16 @@ const setImgData = (data) => {
   };
   isShowImg.value = true;
 };
+const nativeInput = ref({ keyboard: false, mouse: false });
+const mouseEnabled = () => nativeInput.value.mouse && !liveTouchActive.value && !liveTouchPending.value;
+const mouse = createIosMouse({
+  enabled: mouseEnabled,
+  contains: event => withinFrame(event, iosContentRect(event.currentTarget,
+    frameRect(event.currentTarget, document.fullscreenElement))),
+  send: packet => sendIfOpen(websocket, JSON.stringify(packet)),
+  point: event => livePoint(event),
+  focus: () => keyboard.focus(),
+});
 const liveTouchEnabled = ref(false);
 const liveTouchActive = ref(false);
 const liveTouchPending = ref(false);
@@ -548,9 +559,14 @@ const livePoint = (event) => {
   return { x: point.x, y: point.y, width, height, rotation: directionStatus.value === -1 ? 0 : directionStatus.value };
 };
 let livePointerId = null;
-const cancelLivePointer = () => { liveTouch.cancel(); livePointerId = null; };
+const cancelLivePointer = () => { liveTouch.cancel(); mouse.cancel(); livePointerId = null; };
+const lostLivePointer = event => {
+  if (mouseEnabled()) mouse.lostCapture(event);
+  else if (livePointerId !== null) cancelLivePointer();
+};
 const visibilityLivePointer = () => { if (document.hidden) cancelLivePointer(); };
 const livePointerDown = event => {
+  if (mouse.down(event)) return;
   if (!liveTouchActive.value || event.button !== 0 || livePointerId !== null) return;
   const canvas = event.currentTarget;
   if (!withinFrame(event, iosContentRect(canvas, frameRect(canvas, document.fullscreenElement)))) return;
@@ -559,9 +575,11 @@ const livePointerDown = event => {
   liveTouch.down(livePoint(event));
 };
 const livePointerMove = event => {
+  if (mouseEnabled()) { mouse.move(event); return; }
   if (liveTouch.held && livePointerId === event.pointerId) liveTouch.move(livePoint(event));
 };
 const livePointerUp = event => {
+  if (mouse.up(event)) return;
   if (livePointerId !== event.pointerId) return;
   if (liveTouch.held) liveTouch.up(livePoint(event));
   livePointerId = null;
@@ -572,8 +590,10 @@ window.addEventListener('blur', cancelLivePointer);
 document.addEventListener('visibilitychange', visibilityLivePointer);
 const stopConnections = () => {
   cancelLivePointer();
+  mouse.reset();
   liveTouchActive.value = false;
   liveTouchPending.value = false;
+  nativeInput.value = { keyboard: false, mouse: false };
   libraryInstalling.value = false;
   connectionRevision += 1;
   endpointAbort?.abort();
@@ -836,6 +856,7 @@ const screenWebsocketOnmessage = (message) => {
 };
 const websocketOnmessage = (message) => {
   switch (JSON.parse(message.data).msg) {
+    case 'iosMouseResult': mouse.result(); break;
     case 'iosTextResult': {
       const result = JSON.parse(message.data);
       if (result.status === 'error') ElMessage.error(result.detail);
@@ -971,6 +992,7 @@ const websocketOnmessage = (message) => {
         msg = $t('IOSRemote.driverStatus.success');
         imgWidth = JSON.parse(message.data).width;
         imgHeight = JSON.parse(message.data).height;
+        nativeInput.value = JSON.parse(message.data).nativeInput || { keyboard: false, mouse: false };
         isDriverFinish.value = true;
         liveTouchEnabled.value = localStorage.getItem(touchPreferenceKey()) === 'true';
         if (liveTouchEnabled.value) setLiveTouchMode(true);
@@ -1026,7 +1048,8 @@ const inputBoxStyle = ref({});
 const paste = ref('');
 const keyboard = createIosKeyboard({
   input: () => inputBox.value,
-  send: packet => sendIfOpen(websocket, JSON.stringify(packet)),
+  native: () => nativeInput.value.keyboard,
+  send: packet => { mouse.flushClick(); return sendIfOpen(websocket, JSON.stringify(packet)); },
   activity: () => { idleCount.value = 0; activeTime = Date.now(); },
   error: message => ElMessage.error(message),
 });
@@ -1061,7 +1084,7 @@ const stopPerfmon = () => {
   );
 };
 const mouseup = (event) => {
-  if (liveTouchActive.value || liveTouchPending.value) return;
+  if (mouseEnabled() || liveTouchActive.value || liveTouchPending.value) return;
   clearInterval(loop);
   time = 0;
   if (!pointerDown) return;
@@ -1106,7 +1129,7 @@ const mouseleave = () => {
   isLongPress = false;
 };
 const mousedown = (event) => {
-  if (liveTouchActive.value || liveTouchPending.value) return;
+  if (mouseEnabled() || liveTouchActive.value || liveTouchPending.value) return;
   const surface = document.getElementById('iosCap');
   if (!withinFrame(event, frameRect(surface, document.fullscreenElement))) return;
   pointerDown = { clientX: event.clientX, clientY: event.clientY, startedAt: performance.now() };
@@ -1642,6 +1665,8 @@ const checkAlive = () => {
                 :spellcheck="false"
                 @input="keyboard.input"
                 @paste="keyboard.paste"
+                @copy="keyboard.copy"
+                @cut="keyboard.cut"
                 @compositionstart="keyboard.compositionStart"
                 @compositionend="keyboard.compositionEnd"
                 @keydown="keyboard.keydown"
@@ -1655,8 +1680,9 @@ const checkAlive = () => {
                 @pointerdown="livePointerDown"
                 @pointermove="livePointerMove"
                 @pointerup="livePointerUp"
+                @wheel="mouse.wheel"
                 @pointercancel="cancelLivePointer"
-                @lostpointercapture="cancelLivePointer"
+                @lostpointercapture="lostLivePointer"
                 @contextmenu.prevent
                 @mouseup="mouseup"
                 @mousedown="mousedown"
