@@ -7,6 +7,7 @@ import { auditTime, loadReplayIndex, adjacentTime } from './AuditReplay.mjs';
 import { loadReplayEvents, actionNames, resultNames, eventSummary } from './AuditReplayEvents.mjs';
 const route = useRoute(), router = useRouter();
 const detail = ref(null), tracks = ref({}), selected = ref([]), loading = ref(false), error = ref('');
+const showGestures = ref(true);
 const events = ref([]), logError = ref('');
 const logs = computed(() => events.value.filter(event => Math.abs(auditTime(event.createdAt) - time.value) <= 5000 && activeDevices.value.some(device => device.id === event.deviceSessionId)).sort((a, b) => Math.abs(auditTime(a.createdAt) - time.value) - Math.abs(auditTime(b.createdAt) - time.value)).slice(0, 50));
 const time = ref(0), playing = ref(false), speed = ref(1), logsLoading = ref(false);
@@ -35,6 +36,12 @@ const load = async () => {
     if (current !== revision) return;
     if (r.code !== 2000) throw new Error('无法读取会话或没有权限');
     detail.value = r.data;
+    // Current dimensions are only a fallback for legacy sessions without a geometry snapshot.
+    for (const d of r.data.devices) {
+      const metadata = await axios.get('/controller/devices', { params: { id: d.device_id } }).catch(() => null);
+      if (current !== revision) return;
+      if (metadata?.code === 2000) d.replayDevice = { platform: metadata.data.platform, size: metadata.data.size };
+    }
     const result = {};
     // Load indexes sequentially to avoid flooding the API for a group with many devices.
     for (const d of r.data.devices) {
@@ -72,14 +79,14 @@ onBeforeUnmount(() => { revision++; logRevision++; clearInterval(timer); });
     <p>{{ detail.session.actor }} · {{ detail.session.mode === 'MULTI' ? '同屏会话' : '单设备会话' }} · {{ format(bounds.start) }} ～ {{ format(bounds.end) }}</p>
     <el-checkbox-group v-model="selected"><el-checkbox v-for="d in devices" :key="d.id" :label="d.id">{{ d.target }}（{{ tracks[d.id]?.rows.length || 0 }} 帧）</el-checkbox></el-checkbox-group>
     <div class="controls"><el-button :disabled="!selected.length" @click="toggle">{{ playing ? '暂停' : '播放' }}</el-button><el-button :disabled="!selected.length" @click="step(-1)">上一帧</el-button><el-button :disabled="!selected.length" @click="step(1)">下一帧</el-button>
-      <label>倍速 <el-select v-model="speed" style="width:95px"><el-option v-for="s in [0.5, 1, 2, 4, 8]" :key="s" :label="`${s}×`" :value="s" /></el-select></label><strong>{{ format(time) }}</strong></div>
+      <label>倍速 <el-select v-model="speed" style="width:95px"><el-option v-for="s in [0.5, 1, 2, 4, 8]" :key="s" :label="`${s}×`" :value="s" /></el-select></label><el-switch v-model="showGestures" active-text="显示操作轨迹" aria-label="显示操作轨迹" /><strong>{{ format(time) }}</strong></div>
     <el-slider :model-value="elapsed" :max="duration" :step="100" :show-tooltip="false" @input="seek" @change="seek" />
-    <div class="grid"><ReplayTile v-for="d in activeDevices" :key="d.id" :device="d" :track="tracks[d.id]" :time="time" :events="events" /></div>
+    <div class="grid"><ReplayTile v-for="d in activeDevices" :key="d.id" :device="d" :track="tracks[d.id]" :time="time" :events="events" :show-gestures="showGestures" /></div>
     <el-empty v-if="!activeDevices.length" description="没有可播放的设备采样，请选择设备或刷新快照" />
     <div class="heading log-heading"><strong>操作日志 · 随回放时间同步（前后 5 秒，最多 50 条）</strong><el-button :loading="logsLoading" @click="loadLogs">刷新日志</el-button></div>
     <el-alert v-if="logError" :title="logError" type="error" :closable="false" />
     <el-table :data="logs" :empty-text="logsLoading ? '正在读取操作日志' : '当前时刻附近无操作日志'"><el-table-column prop="createdAt" label="时间 (UTC)" min-width="180" /><el-table-column prop="target" label="设备" min-width="180" /><el-table-column label="动作" min-width="110"><template #default="{ row }">{{ actionNames[row.action] || row.action }}</template></el-table-column><el-table-column label="操作内容" min-width="230"><template #default="{ row }">{{ eventSummary(row) }}</template></el-table-column><el-table-column label="结果" width="90"><template #default="{ row }">{{ resultNames[row.result] || row.result }}</template></el-table-column><el-table-column label="定位"><template #default="{ row }"><el-button type="text" @click="seek(Math.max(0, Math.min(duration, auditTime(row.createdAt) - bounds.start)))">定位到此时</el-button></template></el-table-column></el-table>
-    <p class="note">共 {{ events.length }} 条会话操作日志，列表随回放时间自动更新。“已受理”不代表设备执行成功；操作时间为服务端记录时间。</p>
+    <p class="note">共 {{ events.length }} 条会话操作日志，列表随回放时间自动更新。“已受理”不代表设备执行成功；操作时间为服务端记录时间。历史轨迹按设备尺寸估算，滑动连线表示起终点。</p>
   </template>
 </el-card></template>
 <style scoped>.heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }.controls { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:20px; }.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }.log-heading { margin-top:24px; }.note { color:#606266; font-size:13px; }</style>

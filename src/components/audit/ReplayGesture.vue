@@ -1,27 +1,16 @@
 <script setup>
 import { computed } from 'vue';
-import { gestureAt, gestureDiagram, actionNames, eventSummary } from '../../views/AuditReplayEvents.mjs';
-const props = defineProps({ events: { type: Array, default: () => [] }, child: String, time: Number });
-const gesture = computed(() => gestureAt(props.events, props.child, props.time));
-const diagram = computed(() => gesture.value && gestureDiagram(gesture.value, props.time));
+import { gestureAt, gestureOverlay, replayCoordinateSpace, actionNames } from '../../views/AuditReplayEvents.mjs';
+const props = defineProps({ events: { type: Array, default: () => [] }, device: Object, time: Number, image: Object, surface: Object });
+const gesture = computed(() => gestureAt(props.events, props.device.id, props.time));
+const diagram = computed(() => gesture.value && gestureOverlay(gesture.value, props.time, replayCoordinateSpace(props.device, props.image.width, props.image.height), props.image, props.surface));
 </script>
-<template><div class="gesture-panel">
-  <template v-if="gesture">
-    <div class="gesture-copy"><strong>{{ actionNames[gesture.event.action] }} · {{ gesture.event.result === 'SUCCESS' ? '成功' : '已受理' }}</strong><span>{{ eventSummary(gesture.event) }}</span></div>
-    <svg viewBox="0 0 200 130" role="img" :aria-label="actionNames[gesture.event.action] + '起终点示意'">
-      <template v-if="gesture.event.action === 'TOUCH_SWIPE'">
-        <line :x1="diagram.a[0]" :y1="diagram.a[1]" :x2="diagram.b[0]" :y2="diagram.b[1]" stroke="#409eff" stroke-width="3" />
-        <circle :cx="diagram.b[0]" :cy="diagram.b[1]" r="5" fill="#409eff" /><text :x="diagram.b[0] + 9" :y="diagram.b[1] + 4">终</text>
-      </template>
-      <circle :cx="diagram.a[0]" :cy="diagram.a[1]" r="10" fill="none" stroke="#e6a23c" stroke-width="3" />
-      <circle :cx="diagram.cursor[0]" :cy="diagram.cursor[1]" r="6" fill="#e6a23c" />
-      <text :x="diagram.a[0] - 24" :y="diagram.a[1] + 4">起</text>
-    </svg>
+<template><svg v-if="diagram" class="gesture-overlay" :viewBox="`0 0 ${surface.width} ${surface.height}`" role="img" :aria-label="actionNames[gesture.event.action] + '操作轨迹'">
+  <template v-if="gesture.event.action === 'TOUCH_SWIPE'">
+    <line :x1="diagram.a[0]" :y1="diagram.a[1]" :x2="diagram.b[0]" :y2="diagram.b[1]" stroke="#ffb340" stroke-opacity="0.85" stroke-width="3" stroke-linecap="round" />
+    <circle :cx="diagram.a[0]" :cy="diagram.a[1]" r="5" fill="#fff" stroke="#ff9d16" stroke-width="2" />
   </template>
-  <span v-else class="idle">当前无点击或滑动操作</span>
-  <small>手势示意 · 历史记录无坐标尺寸，仅展示起终点与方向</small>
-</div></template>
-<style scoped>
-.gesture-panel { height:138px; box-sizing:border-box; border-top:1px solid #ebeef5; padding:10px 12px; display:flex; align-items:center; gap:8px; position:relative; padding-bottom:27px; }
-.gesture-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:8px; font-size:13px; overflow-wrap:anywhere; }.gesture-copy span,.idle,small { color:#606266; }.idle { font-size:13px; } svg { width:125px; height:90px; flex-shrink:0; } text { font-size:13px; fill:#606266; } small { position:absolute; bottom:9px; left:12px; right:12px; font-size:11px; }
-</style>
+  <circle :cx="diagram.cursor[0]" :cy="diagram.cursor[1]" r="13" fill="#ffb340" fill-opacity="0.25" stroke="#fff" stroke-width="2" />
+  <circle :cx="diagram.cursor[0]" :cy="diagram.cursor[1]" r="6" fill="#ff9d16" stroke="#fff" stroke-width="1.5" />
+</svg></template>
+<style scoped>.gesture-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:hidden; }</style>

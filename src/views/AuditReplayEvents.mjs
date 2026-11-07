@@ -39,13 +39,37 @@ export function gestureAt(events, child, time) {
   }
   return latest;
 }
-// This is a direction diagram, not a mapping onto historical screen pixels: old logs lack coordinate dimensions.
+// Interpolate only between recorded endpoints; intermediate pointer samples were not stored.
 export function gestureDiagram(gesture, time) {
-  const [x, y] = gesture.start, dx = gesture.end[0] - x, dy = gesture.end[1] - y;
-  const scale = 65 / Math.max(Math.abs(dx), Math.abs(dy), 1);
-  const a = [100 - dx * scale / 2, 65 - dy * scale / 2], b = [100 + dx * scale / 2, 65 + dy * scale / 2];
+  const a = gesture.start, b = gesture.end;
   const progress = gesture.duration ? Math.max(0, Math.min(1, (time - gesture.startsAt) / gesture.duration)) : 1;
   return { a, b, cursor: [a[0] + (b[0] - a[0]) * progress, a[1] + (b[1] - a[1]) * progress] };
+}
+export function replayCoordinateSpace(device, imageWidth, imageHeight) {
+  const info = device.replayDevice || {};
+  let width, height;
+  // Legacy audit rows did not snapshot coordinate dimensions. Use known WDA logical
+  // dimensions for this model; Android uses device pixels. Never treat iOS pixels as points.
+  if (/iPhone 13 mini/i.test(device.target || '')) [width, height] = [375, 812];
+  else if (Number(info.platform) !== 2) {
+    const match = /^(\d+)x(\d+)$/i.exec(info.size || '');
+    if (match) [width, height] = match.slice(1).map(Number);
+  }
+  if (!width || !height) return null;
+  if (imageWidth !== imageHeight && (imageWidth > imageHeight) !== (width > height)) [width, height] = [height, width];
+  return { width, height };
+}
+export function gestureOverlay(gesture, time, space, image, surface) {
+  if (!space || !image.width || !image.height || !surface.width || !surface.height) return null;
+  if ([gesture.start, gesture.end].some(([x, y]) => x >= space.width || y >= space.height)) return null;
+  const scale = Math.min(surface.width / image.width, surface.height / image.height);
+  const box = { width: image.width * scale, height: image.height * scale };
+  // Archives add a square letterbox inside the JPEG; contain the original coordinate
+  // rectangle inside that image as well as the outer player surface.
+  const contentScale = Math.min(box.width / space.width, box.height / space.height);
+  const left = (surface.width - space.width * contentScale) / 2, top = (surface.height - space.height * contentScale) / 2;
+  const diagram = gestureDiagram(gesture, time), map = p => [left + p[0] * contentScale, top + p[1] * contentScale];
+  return { a: map(diagram.a), b: map(diagram.b), cursor: map(diagram.cursor) };
 }
 export async function loadReplayEvents(get, sessionId, valid = () => true, end = new Date().toISOString().replace('T', ' ').replace('Z', '')) {
   const events = new Map();

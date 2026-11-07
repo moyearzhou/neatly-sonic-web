@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gestureOf, gestureAt, gestureDiagram, eventSummary, loadReplayEvents } from '../src/views/AuditReplayEvents.mjs';
+import { gestureOf, gestureAt, gestureDiagram, eventSummary, loadReplayEvents, replayCoordinateSpace, gestureOverlay } from '../src/views/AuditReplayEvents.mjs';
 const event = (values = {}, operation = { startX: 20, startY: 100, endX: 80, endY: 40, durationMs: 400 }) => ({ id: 1, deviceSessionId: 'phone', createdAt: '2026-11-07 15:00:02.000', action: 'TOUCH_SWIPE', result: 'REQUESTED', detail: JSON.stringify({ operation }), ...values });
 const time = Date.parse('2026-11-07T15:00:02Z');
 test('aggregated gesture uses end time, duration and matching device only', () => {
@@ -11,7 +11,7 @@ test('aggregated gesture uses end time, duration and matching device only', () =
   assert.equal(gestureAt([e], 'phone', time).event.id, 1);
   assert.equal(gestureAt([e], 'phone', time + 1201), null);
   const d = gestureDiagram(g, time - 200);
-  assert(d.a[0] < d.b[0]); assert(d.a[1] > d.b[1]); assert.deepEqual(d.cursor, [100, 65]);
+  assert(d.a[0] < d.b[0]); assert(d.a[1] > d.b[1]); assert.deepEqual(d.cursor, [50, 70]);
   assert.match(eventSummary(e), /\(20, 100\) → \(80, 40\).*400 ms/);
 });
 test('command points start at record time; tap and long press retain coordinates', () => {
@@ -31,4 +31,17 @@ test('logs paginate with fixed session/end, deduplicate and preserve chronologic
   assert.equal(await loadReplayEvents(async () => ({}), 'root', () => false), null);
   await assert.rejects(loadReplayEvents(async () => ({ code: 1003 }), 'root'), /读取失败/);
   await assert.rejects(loadReplayEvents(async () => ({ code: 2000, data: { content: [], totalElements: 101 } }), 'root'), /分页异常/);
+});
+test('overlay uses device coordinates, excludes contain black bars and archive letterbox', () => {
+  const device = { replayDevice: { platform: 1, size: '1080x2340' } };
+  const space = replayCoordinateSpace(device, 540, 1170);
+  const g = gestureOf(event({}, { startX: 540, startY: 1170, endX: 540, endY: 0, durationMs: 400 }));
+  const raw = gestureOverlay(g, time, space, { width: 540, height: 1170 }, { width: 600, height: 580 });
+  const archive = gestureOverlay(g, time, space, { width: 1280, height: 1280 }, { width: 600, height: 580 });
+  assert.deepEqual(raw.a, [300, 290]); assert.deepEqual(raw.b, [300, 0]); assert.deepEqual(raw, archive);
+  assert.deepEqual(replayCoordinateSpace(device, 1170, 540), { width: 2340, height: 1080 });
+  assert.deepEqual(replayCoordinateSpace({ target: 'iPhone 13 mini', replayDevice: { platform: 2, size: '1080x2340' } }, 562, 1218), { width: 375, height: 812 });
+  assert.equal(replayCoordinateSpace({ replayDevice: { platform: 2 } }, 500, 1000), null);
+  assert.equal(gestureOverlay(g, time, null, { width: 540, height: 1170 }, { width: 600, height: 580 }), null);
+  assert.equal(gestureOverlay(g, time, { width: 10, height: 10 }, { width: 540, height: 1170 }, { width: 600, height: 580 }), null);
 });
