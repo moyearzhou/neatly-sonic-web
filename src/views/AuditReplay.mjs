@@ -40,7 +40,7 @@ export async function loadReplayIndex(get, child, valid = () => true) {
   return null;
 }
 // One request per tile, with only the newest pending frame retained. Old replies never repaint a seek.
-export function createFrameLoader({ fetchFrame, show, fail, makeUrl = bytes => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), revoke = url => URL.revokeObjectURL(url) }) {
+export function createFrameLoader({ fetchFrame, show, fail, makeUrl = bytes => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), decode = async url => { const image = new Image(); image.src = url; await image.decode(); }, revoke = url => URL.revokeObjectURL(url) }) {
   let wanted = null, running = false, disposed = false;
   const cache = new Map();
   async function drain() {
@@ -53,7 +53,11 @@ export function createFrameLoader({ fetchFrame, show, fail, makeUrl = bytes => U
         try {
           const bytes = await fetchFrame(id);
           if (disposed) break;
-          const url = makeUrl(bytes); cache.set(id, url);
+          const url = makeUrl(bytes);
+          // Keep the visible frame until its replacement is decoded, not just downloaded.
+          try { await decode(url); } catch (error) { revoke(url); throw error; }
+          if (disposed) { revoke(url); break; }
+          cache.set(id, url);
           if (wanted === id) show(url, id);
           while (cache.size > 12) { const oldest = cache.keys().next().value; revoke(cache.get(oldest)); cache.delete(oldest); }
         } catch (error) { if (wanted === id && !disposed) fail(error, id); }
