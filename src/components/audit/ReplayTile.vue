@@ -24,7 +24,6 @@ onBeforeUnmount(() => loader.dispose());
   <div class="surface" v-loading="pending && !image">
     <img v-if="image" :src="image" :alt="device.target + '审计采样画面'" />
     <div v-else class="empty">{{ error || current.reason || '正在加载画面' }}<el-button v-if="error" type="text" @click="load">重试</el-button></div>
-    <span v-if="pending && image" class="updating">正在加载所选时刻，暂留上一张采样</span>
   </div>
   <footer v-if="displayed">采集：{{ new Date(displayed.time).toISOString() }} · 第 {{ displayed.frame_sequence }} 帧 · {{ time >= displayed.time ? '早于' : '晚于' }}当前 {{ (Math.abs(time - displayed.time) / 1000).toFixed(1) }} 秒</footer>
   <footer v-else>{{ current.reason }}</footer>
@@ -32,5 +31,5 @@ onBeforeUnmount(() => loader.dispose());
 <style scoped>
 .replay-tile { border:1px solid #dcdfe6; border-radius:8px; overflow:hidden; background:#fff; min-width:0; }
 header { display:flex; justify-content:space-between; gap:12px; padding:12px; } header span, footer { font-size:12px; color:#606266; }
-.surface { position:relative; background:#171b22; height: min(55vh, 580px); display:flex; align-items:center; justify-content:center; } img { max-width:100%; max-height:100%; object-fit:contain; } .empty { color:#dcdfe6; text-align:center; padding:20px; } .updating { position:absolute; bottom:8px; padding:4px 8px; background:#171b22d9; color:#fff; font-size:12px; } footer { padding:10px; overflow-wrap:anywhere; }
+.surface { background:#171b22; height: min(55vh, 580px); display:flex; align-items:center; justify-content:center; } img { max-width:100%; max-height:100%; object-fit:contain; } .empty { color:#dcdfe6; text-align:center; padding:20px; } footer { padding:10px; overflow-wrap:anywhere; }
 </style>
