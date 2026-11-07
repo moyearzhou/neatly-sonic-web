@@ -20,19 +20,30 @@ watch([autoHideHeaders, showDeviceNames], ([autoHide, names]) => {
   } catch { /* Keep the current window preference. */ }
 });
 const grid = ref(null), gridSize = ref({ width: 0, height: 0 });
-const manualLayout = ref(null), resizing = ref(false);
+const fullscreenLayout = ref(null), normalLayout = ref(null), resizing = ref(false);
+const manualLayout = computed({
+  get: () => cinema.value ? fullscreenLayout.value : normalLayout.value,
+  set: (value) => { if (cinema.value) fullscreenLayout.value = value; else normalLayout.value = value; },
+});
+const layoutGap = computed(() => cinema.value ? 2 : 12);
+const layoutWidth = computed(() => Math.max(1, gridSize.value.width - (cinema.value ? 0 : 24)));
+const layoutCount = computed(() => cinema.value ? tiles.value.length : columns.value);
 let gridObserver, dividerDrag;
 const tileWidths = computed(() => {
-  if (manualLayout.value?.widths.length === tiles.value.length) {
-    const gap = Math.max(0, tiles.value.length - 1) * 2;
-    return manualLayout.value.widths.map((width) => width * Math.max(1, gridSize.value.width - gap) / Math.max(1, manualLayout.value.viewportWidth - gap));
+  if (manualLayout.value?.widths.length === layoutCount.value) {
+    const gap = Math.max(0, layoutCount.value - 1) * layoutGap.value;
+    return manualLayout.value.widths.map((width) => width * Math.max(1, layoutWidth.value - gap) / Math.max(1, manualLayout.value.viewportWidth - gap));
   }
+  if (!cinema.value) return Array(columns.value).fill(Math.max(320, (layoutWidth.value - (columns.value - 1) * 12) / columns.value));
   return fitTileColumns(gridSize.value.width, gridSize.value.height - (showDeviceNames.value ? 34 : 0), tiles.value.map((tile) => tile.ratio), displayOptions.value);
 });
 const dividers = computed(() => {
   const widths = tileWidths.value;
-  let left = Math.max(0, (gridSize.value.width - widths.reduce((sum, width) => sum + width, 0) - (widths.length - 1) * 2) / 2);
-  return widths.slice(0, -1).map((width, index) => { left += width + 2; return { index, left: left - 1 }; });
+  let left = cinema.value ? Math.max(0, (layoutWidth.value - widths.reduce((sum, width) => sum + width, 0) - (widths.length - 1) * 2) / 2) : 12;
+  return widths.slice(0, Math.max(0, Math.min(widths.length, tiles.value.length) - 1)).map((width, index) => {
+    left += width + layoutGap.value;
+    return { index, left: left - layoutGap.value / 2 };
+  });
 });
 const resetLayout = () => { manualLayout.value = null; };
 const startDivider = (event, index) => {
@@ -46,11 +57,12 @@ const moveDivider = (event) => {
   if (dividerDrag?.pointer !== event.pointerId) return;
   const { index, x, widths } = dividerDrag;
   // Resize only presentation. Keep the same browsing contexts and device sessions.
-  manualLayout.value = { widths: resizeTileColumns(widths, index, event.clientX - x), viewportWidth: gridSize.value.width };
+  manualLayout.value = { widths: resizeTileColumns(widths, index, event.clientX - x), viewportWidth: layoutWidth.value };
 };
 const stopDivider = () => { dividerDrag = null; resizing.value = false; };
+watch(columns, () => { normalLayout.value = null; stopDivider(); });
+watch(cinema, stopDivider);
 const gridStyle = computed(() => {
-  if (!cinema.value) return { gridTemplateColumns: `repeat(${columns.value}, minmax(320px, 1fr))` };
   return { gridTemplateColumns: tileWidths.value.map((width) => `${width}px`).join(' ') };
 });
 let disposed = false;
@@ -95,7 +107,7 @@ const remove = (id) => {
   // Removing the browsing context closes its device sockets; other tiles keep their connections.
   tiles.value = tiles.value.filter((tile) => tile.id !== id);
   frames.delete(id);
-  resetLayout(); stopDivider();
+  fullscreenLayout.value = normalLayout.value = null; stopDivider();
   router.replace({ query: { devices: tiles.value.map((tile) => tile.id).join(',') } });
 };
 onMounted(async () => {
@@ -130,8 +142,8 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
         <el-checkbox v-model="displayOptions.controls">操作按钮</el-checkbox>
         <el-checkbox v-model="displayOptions.navigation">底部导航</el-checkbox>
         <el-checkbox v-model="displayOptions.shell">手机外框</el-checkbox>
-        <el-button v-if="manualLayout" size="small" @click="resetLayout">恢复自动布局</el-button>
       </template>
+      <el-button v-if="manualLayout" size="small" @click="resetLayout">恢复自动布局</el-button>
       <el-checkbox v-model="showDeviceNames">设备名称栏</el-checkbox>
       <el-checkbox v-model="autoHideHeaders">全屏顶部自动隐藏</el-checkbox>
       <el-radio-group v-if="!cinema" v-model="columns" size="small"><el-radio-button v-for="n in [1, 2, 3, 4]" :key="n" :label="n">{{ n }} 列</el-radio-button></el-radio-group>
@@ -148,7 +160,7 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
         <!-- Isolated documents preserve legacy canvas IDs, keyboard focus and per-device cleanup. -->
         <iframe v-else @load="syncTile(tile)" :ref="(node) => node ? frames.set(tile.id, node) : frames.delete(tile.id)" :src="tile.url" :title="tile.name + '远程控制'" allow="fullscreen; clipboard-read; clipboard-write" allowfullscreen />
       </section>
-      <template v-if="cinema">
+      <template v-if="dividers.length">
         <div v-for="divider in dividers" :key="divider.index" class="tile-divider" :style="{ left: divider.left + 'px' }"
           role="separator" aria-orientation="vertical" aria-label="拖动调整两侧设备宽度，双击恢复自动布局" title="拖动调整宽度，双击恢复自动布局"
           @pointerdown="startDivider($event, divider.index)" @pointermove="moveDivider" @pointerup="stopDivider" @pointercancel="stopDivider" @lostpointercapture="stopDivider" @dblclick="resetLayout" />
@@ -160,7 +172,7 @@ onBeforeUnmount(() => { disposed = true; document.removeEventListener('fullscree
 .multi-remote { height: 100vh; display: flex; flex-direction: column; background: var(--el-background-color-base, #f5f7fa); }
 .multi-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 16px; flex-shrink: 0; }
 .multi-toolbar span { color: #909399; font-size: 13px; }
-.multi-grid { display: grid; grid-auto-rows: max(580px, calc(100vh - 80px)); gap: 12px; padding: 0 12px 12px; overflow: auto; flex: 1; }
+.multi-grid { position: relative; display: grid; grid-auto-rows: max(580px, calc(100vh - 80px)); gap: 12px; padding: 0 12px 12px; overflow: auto; flex: 1; }
 .multi-tile { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid #dcdfe6; border-radius: 8px; background: #fff; }
 .tile-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #ebeef5; }
 .tile-toolbar strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
