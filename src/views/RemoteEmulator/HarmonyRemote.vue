@@ -18,7 +18,7 @@ import JMuxer from 'jmuxer';
 import { HarmonyMse } from './HarmonyMse.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import RenderDeviceName from '@/components/RenderDeviceName.vue';
-import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, SwitchButton, Close, FullScreen, Plus, Minus } from '@element-plus/icons';
+import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, SwitchButton, Close, FullScreen, Plus, Minus, Setting } from '@element-plus/icons';
 const { t } = useI18n();
 const route = useRoute(),
   router = useRouter();
@@ -85,7 +85,8 @@ const toolsBusy = ref(false),
   textBusy = ref(false),
   videoBusy = ref(false),
   videoScale = ref(0.5),
-  frameRate = ref(120);
+  frameRate = ref(60);
+let appliedFrameRate = 60;
 const pending = new Map();
 const fps = ref(0),
   latency = ref(0),
@@ -208,6 +209,10 @@ async function pasteLocal() {
     ElMessage.info(t('harmonyTools.pasteHint'));
   }
 }
+async function changeFrameRate(value) {
+  frameRate.value = value;
+  await applyVideo();
+}
 async function applyVideo() {
   videoBusy.value = true;
   try {
@@ -215,7 +220,9 @@ async function applyVideo() {
       scale: videoScale.value,
       frameRate: frameRate.value,
     });
+    appliedFrameRate = frameRate.value;
   } catch (e) {
+    frameRate.value = appliedFrameRate;
     ElMessage.error(e.message);
   } finally {
     videoBusy.value = false;
@@ -382,7 +389,7 @@ async function connect() {
       () => {
         status('decodeFailed');
         disconnect();
-      }
+      },
     );
     const auditTicket = await auditSession.connect(device.value.id);
     if (disposed || revision !== connectionRevision) return;
@@ -404,6 +411,8 @@ async function connect() {
         if (value.type === 'ready') {
           clearTimeout(connectTimer);
           ready.value = true;
+          frameRate.value = appliedFrameRate = 60;
+          videoScale.value = 0.5;
           status('connected');
         }
         if (value.type === 'error') {
@@ -461,16 +470,13 @@ async function wake() {
   }
 }
 async function recover() {
-  if (ready.value) {
-    await wake();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    if (!hasFrame.value || Date.now() - lastFrameAt > 15000) {
-      disconnect();
-      status('disconnected');
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      await connect();
-    }
-  } else await connect();
+  if (connecting) return;
+  // Reconnect must replace the capture even when a stalled stream emits sparse frames.
+  // Waking is a separate action and cannot establish that the video transport recovered.
+  disconnect();
+  status('disconnected');
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  if (!disposed) await connect();
 }
 function locate(bounds) {
   if (!display) return;
@@ -629,6 +635,15 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <nav class="device-toolbar" :aria-label="t('harmonyRemote.tools')">
+              <el-popover placement="right" width="290" trigger="click">
+                <div style="margin-bottom: 10px">帧率</div>
+                <el-radio-group :model-value="frameRate" size="small" :disabled="!ready || videoBusy || toolsBusy" @change="changeFrameRate">
+                  <el-radio-button :label="30">30 帧</el-radio-button>
+                  <el-radio-button :label="60">60 帧</el-radio-button>
+                  <el-radio-button :label="90">90 帧 · 超高</el-radio-button>
+                </el-radio-group>
+                <template #reference><el-button circle size="small" type="primary" :disabled="!ready || videoBusy || toolsBusy" title="帧率" aria-label="帧率"><el-icon><Setting /></el-icon></el-button></template>
+              </el-popover>
               <el-tooltip :content="t('harmonyRemote.reconnect')" placement="right"
                 ><el-button circle size="small" type="info" @click="recover"
                   ><el-icon><Refresh /></el-icon></el-button
@@ -746,7 +761,7 @@ onBeforeUnmount(() => {
                   <div class="card-actions">
                     <el-select v-model="videoScale" size="mini" :disabled="!ready || videoBusy"
                       ><el-option :value="0.25" label="25%" /><el-option :value="0.5" label="50%" /><el-option :value="1" label="100%" /></el-select
-                    ><el-select v-model="frameRate" size="mini" :disabled="!ready || videoBusy"><el-option v-for="rate in [30, 60, 120]" :key="rate" :value="rate" :label="`${rate} FPS`" /></el-select
+                    ><el-select v-model="frameRate" size="mini" :disabled="!ready || videoBusy"><el-option v-for="rate in [30, 60, 90]" :key="rate" :value="rate" :label="rate === 90 ? '90 帧 · 超高' : `${rate} 帧`" /></el-select
                     ><el-button size="mini" type="primary" :loading="videoBusy" :disabled="!ready || toolsBusy" @click="applyVideo">{{ t('androidRemoteTS.code.send') }}</el-button>
                   </div></el-card
                 ><el-card

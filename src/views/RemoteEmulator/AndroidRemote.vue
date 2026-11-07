@@ -794,6 +794,7 @@ const screenWebsocketOnmessage = (message) => {
 };
 const websocketOnmessage = (message) => {
   switch (JSON.parse(message.data).msg) {
+    case 'controlUnavailable': failConnection('安卓触控通道已断开，请重新连接'); break;
     case 'perfDetail':
       androidPerfRef.value.setData(JSON.parse(message.data).detail);
       break;
@@ -2094,6 +2095,9 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div class="remote-side-tools" style="position: absolute; right: 5px; top: 10px">
+            <el-tooltip content="重新连接" placement="right" :enterable="false">
+              <div><el-button size="small" type="info" circle aria-label="重新连接" @click="reconnect"><el-icon><Refresh /></el-icon></el-button></div>
+            </el-tooltip>
             <div><RemoteFullscreen target-id="android-screen-stage" :disabled="!controlReady || loading" /></div>
             <el-tooltip
               :enterable="false"

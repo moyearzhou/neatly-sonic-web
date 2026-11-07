@@ -29,9 +29,11 @@ export default class H264Decoder {
   private codec?: string
   private waitingForKey = true
   private destroyed = false
+  private overloadedAt?: number
   constructor(
     private output: (frame: VideoFrame) => void,
     private error: (error: Error) => void,
+    private clock: () => number = () => performance.now(),
   ) {}
   push(data: Uint8Array, metadata: H264Metadata) {
     if (this.destroyed) return
@@ -51,7 +53,17 @@ export default class H264Decoder {
       }
       if (metadata.config || !this.codec || !this.sps || !this.pps) return
       const key = metadata.keyFrame || units.some((unit) => unit.type === 5)
-      if (this.decoder && this.decoder.decodeQueueSize >= 4) this.reset()
+      const queued = this.decoder?.decodeQueueSize ?? 0
+      // WebSocket deliveries can arrive in a burst before WebCodecs gets a turn.
+      // Preserve reference frames through short bursts; bound sustained congestion and
+      // recover immediately on an available IDR instead of discarding until the next one.
+      if (queued >= 4) {
+        const at = this.clock()
+        this.overloadedAt ??= at
+        if (key || queued >= 60 || at - this.overloadedAt >= 250) {
+          this.reset()
+        }
+      } else this.overloadedAt = undefined
       if (this.waitingForKey && !key) return
       if (!this.decoder) {
         const decoder = new VideoDecoder({
@@ -87,6 +99,7 @@ export default class H264Decoder {
   private reset() {
     if (this.decoder?.state !== 'closed') this.decoder?.close()
     this.decoder = undefined
+    this.overloadedAt = undefined
     this.waitingForKey = true
   }
   destroy() {

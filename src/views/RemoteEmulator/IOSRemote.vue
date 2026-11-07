@@ -1703,6 +1703,9 @@ const checkAlive = () => {
             </el-button-group>
           </div>
           <div class="remote-side-tools" style="position: absolute; right: 5px; top: 10px">
+            <el-tooltip content="重新连接" placement="right" :enterable="false">
+              <div><el-button size="small" type="info" circle aria-label="重新连接" @click="reconnect"><el-icon><Refresh /></el-icon></el-button></div>
+            </el-tooltip>
             <div><RemoteFullscreen :target-id="'iosStage'" :disabled="!connectionReady || loading" /></div>
             <el-tooltip :content="liveTouchActive ? '关闭越狱连续触控' : `开启越狱连续触控：${liveTouchDetail}`"
               :placement="tabPosition == 'left' ? 'right' : 'left'" :enterable="false" :offset="15">
