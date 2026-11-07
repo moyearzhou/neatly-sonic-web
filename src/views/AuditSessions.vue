@@ -74,6 +74,7 @@ onMounted(async () => { await load(); if (route.query.id) inspect(route.query.id
     <el-dialog v-model="shown" title="操作会话详情" width="90%">
       <template v-if="detail">
         <el-descriptions :column="2" border><el-descriptions-item label="会话 ID">{{ detail.session.id }}</el-descriptions-item><el-descriptions-item label="操作人">{{ detail.session.actor }}</el-descriptions-item><el-descriptions-item label="状态">{{ states[detail.session.status] }}</el-descriptions-item><el-descriptions-item label="时间 (UTC)">{{ date(detail.session.started_at) }} ～ {{ date(detail.session.ended_at) }}</el-descriptions-item></el-descriptions>
+        <el-button type="primary" @click="router.push({ path: '/Setting/AuditReplay', query: { id: detail.session.id } })">会话重放</el-button>
         <el-button type="text" @click="logs()">查看本会话全部操作日志</el-button>
         <el-table :data="detail.devices">
           <el-table-column prop="target" label="设备" min-width="210" />
@@ -84,7 +85,7 @@ onMounted(async () => { await load(); if (route.query.id) inspect(route.query.id
           <el-table-column label="画面 / 归档" min-width="180"><template #default="{ row }">{{ row.media.frame_count }} 张 / 原始 {{ size(row.media.original_bytes) }}<br />{{ archives[row.media.archive.state] }}<span v-if="row.media.archive.state === 'READY'"> / {{ size(row.media.archive.bytes) }}</span></template></el-table-column>
           <el-table-column label="查看" width="130"><template #default="{ row }"><el-button type="text" @click="logs(row)">日志</el-button><el-button type="text" @click="frames(row)">截图索引</el-button></template></el-table-column>
         </el-table>
-        <el-alert title="会话重放将在后续提供。当前支持原始截图查看和采样时间索引；后台、断流、上传失败时可能有采样缺口，截图来自操作端画面。" type="info" :closable="false" />
+        <el-alert title="支持按原始采样时间重放、原始截图查看和采样时间索引；后台、断流、上传失败时可能有采样缺口，截图来自操作端画面。" type="info" :closable="false" />
         <template v-if="selected"><h4>{{ selected.target }} · 截图索引</h4>
           <el-table :data="frameRows"><el-table-column prop="frame_sequence" label="序号" /><el-table-column label="采集时间 (UTC)"><template #default="{ row }">{{ new Date(Number(row.captured_at)).toISOString() }}</template></el-table-column><el-table-column prop="storage_state" label="存储状态" /><el-table-column prop="sha256" label="原图 SHA-256" show-overflow-tooltip /><el-table-column label="画面"><template #default="{ row }"><el-button v-if="row.storage_state === 'RAW'" type="text" @click="viewFrame(row)">查看原图</el-button><span v-else>{{ row.storage_state === 'ARCHIVED' ? '已归档' : '已过期' }}</span></template></el-table-column></el-table>
           <el-button :disabled="framePage <= 1" @click="frames(selected, framePage - 1)">上一页</el-button><el-button :disabled="frameRows.length < 50" @click="frames(selected, framePage + 1)">下一页</el-button>
