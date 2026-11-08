@@ -15,6 +15,7 @@ import HarmonyWeb from './HarmonyWeb.vue';
 import HarmonyFiles from './HarmonyFiles.vue';
 import H264Decoder from './H264Decoder';
 import JMuxer from 'jmuxer';
+import { createHarmonyInput } from './HarmonyInput.mjs';
 import { HarmonyMse } from './HarmonyMse.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import RenderDeviceName from '@/components/RenderDeviceName.vue';
@@ -61,7 +62,7 @@ function screenshot() {
   activeTab.value = 'screenshots';
 }
 function fullscreen() {
-  canvas.value?.requestFullscreen?.();
+  screenContainer.value?.requestFullscreen?.();
 }
 let splitPointer;
 function startSplit(event) {
@@ -75,7 +76,9 @@ function endSplit() {
   splitPointer = null;
 }
 
-const mseVideo = ref(null);
+const mseVideo = ref(null), screenContainer = ref(null), keyboardInput = ref(null);
+const keyboard = createHarmonyInput({ input: () => keyboardInput.value, send: action => pointer != null
+  ? Promise.reject(new Error('请先结束当前拖动，再输入文字或按键')) : rpc(action), error: message => ElMessage.error(message) });
 const canvas = ref(null),
   device = ref({}),
   ready = ref(false),
@@ -237,7 +240,7 @@ function point(event) {
   let left = rect.left + border,
     top = rect.top + border;
   // Fullscreen can letterbox the canvas; touch only the actual visible frame.
-  if (document.fullscreenElement === canvas.value || document.documentElement.classList.contains('remote-tile-cinema')) {
+  if (document.fullscreenElement === screenContainer.value || document.fullscreenElement === canvas.value || document.documentElement.classList.contains('remote-tile-cinema')) {
     const ratio = canvas.value.width / canvas.value.height;
     if (width / height > ratio) {
       const visible = height * ratio;
@@ -261,6 +264,7 @@ function down(event) {
   const p = point(event);
   if (!p) return;
   event.preventDefault();
+  keyboard.cancelWheel?.();
   pointer = event.pointerId;
   lastPoint = p;
   canvas.value.setPointerCapture(pointer);
@@ -293,6 +297,7 @@ function up(event) {
   const p = point(event) || lastPoint;
   if (p) send({ type: 'touchUp', ...p });
   pointer = null;
+  keyboard.focus();
 }
 function cancelPointer() {
   if (pointer == null) return;
@@ -301,6 +306,7 @@ function cancelPointer() {
   pointer = null;
 }
 function disconnect() {
+  keyboard.reset();
   connectionRevision++;
   endpointAbort?.abort();
   endpointAbort = null;
@@ -606,7 +612,12 @@ onBeforeUnmount(() => {
           </template>
           <div class="device-stage">
             <div class="phone-display">
-              <div class="screen-container">
+              <div ref="screenContainer" class="screen-container">
+                <textarea ref="keyboardInput" class="harmony-keyboard-input" rows="1"
+                  aria-label="鸿蒙远控键盘输入" autocomplete="off" autocapitalize="off" :spellcheck="false"
+                  @input="keyboard.input" @paste="keyboard.paste" @copy="keyboard.copy" @cut="keyboard.cut"
+                  @compositionstart="keyboard.compositionStart" @compositionend="keyboard.compositionEnd"
+                  @keydown="keyboard.keydown" @blur="keyboard.blur" />
                 <video ref="mseVideo" class="mse-source" muted autoplay playsinline />
                 <canvas
                   ref="canvas"
@@ -618,7 +629,8 @@ onBeforeUnmount(() => {
                   @pointerup="up"
                   @pointercancel="up"
                   @lostpointercapture="up"
-                  @contextmenu.prevent
+                  @contextmenu="keyboard.rightClick($event, ready && pointer == null ? point($event) : null)"
+                  @wheel="ready && pointer == null && keyboard.wheel($event, point($event))"
                 />
                 <div v-if="highlight" class="element-highlight" :style="highlight" />
               </div>
@@ -787,7 +799,7 @@ onBeforeUnmount(() => {
                       >{{ key.label }}</el-button
                     >
                   </div>
-                  <p>{{ t('harmonyTools.clipboardHint') }}</p></el-card
+                  <p>点击设备输入框后可直接打字、使用输入法或粘贴。Ctrl/Cmd+A/C/X/Z 操作设备；Ctrl/Cmd+V 粘贴电脑文本，增加 Shift 则粘贴设备剪贴板。复制结果保留在设备。</p></el-card
                 >
               </div>
               <el-card class="instructions"

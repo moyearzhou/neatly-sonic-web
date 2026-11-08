@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../src/views/RemoteEmulator/HarmonyRemote.v
 function fixture() {
   const sent = [], timers = new Map(); let timer = 0;
   const context = vm.createContext({
-    ready: { value: true }, videoBusy: { value: false },
+    keyboard: { focus() {}, cancelWheel() {} }, ready: { value: true }, videoBusy: { value: false },
     canvas: { value: { setPointerCapture() {} } },
     point: event => event.inside === false ? null : { x: event.x ?? 100, y: event.y ?? 200 },
     send: action => sent.push(action), performance: { now: () => 0 },
