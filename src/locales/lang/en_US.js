@@ -265,7 +265,7 @@ const agent = {
   },
 };
 const devices = {
-  title: 'Sonic Cloud',
+  title: 'nealty',
   list: 'Device List',
   form: {
     model: 'Model',
@@ -350,12 +350,14 @@ const layout = {
   myInfo: 'My Information',
   changePassword: 'Change Password',
   signOut: 'Sign Out',
-  aboutSonic: 'About Sonic',
+  upstreamDocument: 'Upstream Documentation',
+  upstreamVersions: 'Upstream Release History',
+  aboutSonic: 'About nealty',
   backHome: 'Home',
   welcomeSpeech:
-    'Welcome to Sonic cloud real machine testing platform. Please select the project to enter.',
+    'Welcome to nealty cloud device platform. Please select the project to enter.',
   addProject: 'New Project',
-  officialWebSite: 'Sonic Official WebSite',
+  officialWebSite: 'Upstream Project Website',
   document: 'Document',
   versionUpdateRecord: 'Version Record',
 };
@@ -575,7 +577,7 @@ const jobsTS = {
   del: 'Delete this timed task?',
 };
 const loginTS = {
-  testPlatform: 'Sonic cloud real machine platform',
+  testPlatform: 'nealty cloud device platform',
   login: {
     message: 'Registered account/LDAP account login',
     register: 'Registered account login',
@@ -834,9 +836,9 @@ const androidRemoteTS = {
     clear: 'Clear',
     send: 'Send',
     keyboard:
-      'Clear input box and real-time input are only available when Sonic Keyboard is enable',
-    startKeyboard: 'Enable Sonic Keyboard',
-    stopKeyboard: 'Disable Sonic Keyboard',
+      'Clear input box and real-time input are only available when Device Keyboard is enable',
+    startKeyboard: 'Enable Device Keyboard',
+    stopKeyboard: 'Disable Device Keyboard',
     remoteADB: 'Remote ADB',
     noAgent: 'The Agent is not enabled!',
     UIAutomator2ServerInit: 'Initialize UIAutomator2Server',
@@ -1110,6 +1112,7 @@ const IOSRemote = {
   noRecommend: 'No recommended syntax for now',
 };
 const stepDetail = {
+  deviceHelper: 'Device helper service',
   app: {
     authorize: 'Authorize App ',
     path: 'App Path: ',
@@ -1237,8 +1240,8 @@ const stepDetail = {
         },
         keyboard: {
           self: 'Input and Clipboard',
-          sendKeyForce: 'Sonic Input',
-          closeKeyboard: 'Close Sonic Input',
+          sendKeyForce: 'Device Input',
+          closeKeyboard: 'Close Device Input',
           setClipperByKeyboard: 'Set Text to Clipboard',
           getClipperByKeyboard: 'Get Clipboard Text',
         },

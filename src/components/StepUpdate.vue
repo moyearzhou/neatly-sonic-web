@@ -1544,7 +1544,7 @@ onMounted(() => {
               $t('stepDetail.msg.select') + $t('stepDetail.touchMode')
             "
           >
-            <el-option value="SONIC_APK"></el-option>
+            <el-option :label="$t('stepDetail.deviceHelper')" value="SONIC_APK"></el-option>
             <el-option value="ADB"></el-option>
             <el-option value="APPIUM_UIAUTOMATOR2_SERVER"></el-option>
           </el-select>

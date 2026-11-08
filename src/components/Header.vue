@@ -302,12 +302,12 @@ const changeLocaleHandler = function (val) {
               <el-menu-item
                 index="2-0"
                 @click="goToUrl('https://sonic-cloud.cn/document')"
-                >{{ $t('layout.document') }}
+                >{{ $t('layout.upstreamDocument') }}
               </el-menu-item>
               <el-menu-item
                 index="2-2"
                 @click="goToUrl('https://sonic-cloud.cn/version')"
-                >{{ $t('layout.versionUpdateRecord') }}
+                >{{ $t('layout.upstreamVersions') }}
                 <el-badge value="New" style="margin: 0 0 5px 5px"></el-badge>
               </el-menu-item>
               <el-menu-item

@@ -262,7 +262,7 @@ const agent = {
   },
 };
 const devices = {
-  title: 'Sonic云真机平台',
+  title: 'nealty 云设备平台',
   list: '设备列表',
   form: {
     model: '设备型号',
@@ -347,11 +347,13 @@ const layout = {
   myInfo: '我的信息',
   changePassword: '修改密码',
   signOut: '注销',
-  aboutSonic: '关于Sonic',
+  upstreamDocument: '上游项目文档',
+  upstreamVersions: '上游版本记录',
+  aboutSonic: '关于 nealty',
   backHome: '回到首页',
-  welcomeSpeech: '欢迎来到Sonic云真机测试平台，请选择项目进入',
+  welcomeSpeech: '欢迎来到 nealty 云设备平台，请选择项目进入',
   addProject: '新增项目',
-  officialWebSite: 'Sonic官方网站',
+  officialWebSite: '上游项目网站',
   document: '使用文档',
   versionUpdateRecord: '版本更新记录',
 };
@@ -565,7 +567,7 @@ const jobsTS = {
   del: '确定删除该定时任务吗？',
 };
 const loginTS = {
-  testPlatform: '一站式云真机测试平台',
+  testPlatform: 'nealty 云设备平台',
   login: {
     message: '注册账号/LDAP域账号登录',
     register: '注册账号登录',
@@ -819,9 +821,9 @@ const androidRemoteTS = {
     pleaseText: '请输入要发送的文本，支持简体中文',
     clear: '清空输入框',
     send: '发送',
-    keyboard: '清空输入框与实时输入仅在Sonic输入法开启时可用',
-    startKeyboard: '启动Sonic输入法',
-    stopKeyboard: '禁用Sonic输入法',
+    keyboard: '清空输入框与实时输入仅在设备输入法开启时可用',
+    startKeyboard: '启动设备输入法',
+    stopKeyboard: '禁用设备输入法',
     remoteADB: '远程ADB',
     noAgent: '所在Agent未开启该功能！',
     UIAutomator2ServerInit: '初始化UIAutomator2Server',
@@ -1089,6 +1091,7 @@ const IOSRemote = {
   noRecommend: '暂无推荐语法',
 };
 const stepDetail = {
+  deviceHelper: '设备辅助服务',
   app: {
     authorize: '授权应用',
     path: '应用路径: ',
@@ -1213,8 +1216,8 @@ const stepDetail = {
         },
         keyboard: {
           self: '输入法与剪切板',
-          sendKeyForce: 'Sonic输入法输入',
-          closeKeyboard: '关闭Sonic输入法',
+          sendKeyForce: '设备输入法输入',
+          closeKeyboard: '关闭设备输入法',
           setClipperByKeyboard: '设置文本到剪切板',
           getClipperByKeyboard: '获取剪切板文本',
         },

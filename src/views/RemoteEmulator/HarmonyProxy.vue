@@ -11,7 +11,7 @@ const { t } = useI18n();
 const proxy = ref(null),
   busy = ref(false),
   error = ref('');
-async function certificate(){try{const data=await props.request('proxyCertificate');const url=URL.createObjectURL(new Blob([data.certificate],{type:'application/x-pem-file'}));const link=document.createElement('a');link.href=url;link.download='sonic-harmony-ca-cert.pem';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){error.value=e.message;}}
+async function certificate(){try{const data=await props.request('proxyCertificate');const url=URL.createObjectURL(new Blob([data.certificate],{type:'application/x-pem-file'}));const link=document.createElement('a');link.href=url;link.download='nealty-harmony-ca-cert.pem';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){error.value=e.message;}}
 async function start() {
   busy.value = true;
   error.value = '';

@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
         <el-form-item label="流水线路径" required
           ><el-input
             v-model="form.jobPath"
-            placeholder="例如：ZotPaper-Android 或 folder/jobName，不填 URL"
+            placeholder="例如：MyApp-Android 或 folder/jobName，不填 URL"
           />
           <el-button
             type="text"

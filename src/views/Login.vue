@@ -7,7 +7,6 @@ import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import axios from '../http/axios';
 import logoT from '../assets/logo.png';
-import logo from '../assets/img/logo2.png';
 import background from '../assets/img/background.svg';
 
 const { t: $t } = useI18n();
@@ -128,7 +127,7 @@ onMounted(() => {
       style="width: 550px"
       body-style="background-color:#FFFFFF;text-align:center;position:relative"
     >
-      <img :src="logo" width="270" />
+      <div class="login-brand"><img :src="logoT" alt="" /><span>nealty</span></div>
       <el-divider class="device-card-divider">{{
         $t('loginTS.testPlatform')
       }}</el-divider>
@@ -230,6 +229,22 @@ onMounted(() => {
 </template>
 
 <style>
+.login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 95px;
+}
+.login-brand img { width: 76px; }
+.login-brand span {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -2px;
+  color: #409eff;
+}
+
 .play1 {
   animation: bounce-down 1.8s linear infinite;
 }

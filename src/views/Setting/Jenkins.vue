@@ -139,7 +139,7 @@ onMounted(load);
           ><el-input
             v-model="form.name"
             maxlength="128"
-            placeholder="例如：ZotPaper Jenkins"
+            placeholder="例如：团队 Jenkins"
         /></el-form-item>
         <el-form-item label="Jenkins 地址" required
           ><el-input
