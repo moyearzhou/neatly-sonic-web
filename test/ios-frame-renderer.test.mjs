@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIosFrameRenderer } from '../src/views/RemoteEmulator/IOSFrameRenderer.mjs';
 
-function setup() {
+function setup(options = {}) {
   const images = [];
   const blobs = [];
   const revoked = [];
@@ -18,11 +18,13 @@ function setup() {
     getContext: () => ({ drawImage: (image) => drawn.push(image.src) }),
   };
   const renderer = createIosFrameRenderer(() => canvas, {
+    schedule: callback => callback(),
     createImage: () => {
       const image = { width: 810, height: 1080 };
       images.push(image);
       return image;
     },
+    ...options,
     urls: {
       createObjectURL: (blob) => {
         blobs.push(blob);
@@ -94,4 +96,26 @@ test('missing canvas still releases the decoded image', () => {
   renderer.push('frame');
   image.onload();
   assert.deepEqual(revoked, ['frame']);
+});
+
+
+test('capture time reaches presentation only for the frame still on the canvas', () => {
+  const callbacks = [], presented = [];
+  const s = setup({ schedule: callback => callbacks.push(callback), presented: capture => presented.push(capture) });
+  const packet = capture => {
+    const bytes = new Uint8Array(14), view = new DataView(bytes.buffer);
+    view.setUint32(0, 0x4e565431); view.setFloat64(4, capture);
+    bytes.set([255, 216], 12); return bytes;
+  };
+  s.renderer.push(packet(10000));
+  assert.deepEqual(presented, []);
+  s.images[0].onload();
+  assert.deepEqual(presented, []);
+  s.renderer.push(packet(10016));
+  s.images[1].onload();
+  callbacks[0](); // A newer decoded frame replaced this one before paint.
+  assert.deepEqual(presented, []);
+  callbacks[1]();
+  assert.deepEqual(presented, [10016]);
+  s.renderer.close();
 });

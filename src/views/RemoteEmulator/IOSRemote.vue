@@ -1,5 +1,9 @@
 <script setup>
 import { createAuditSession } from './AuditSession.mjs';
+import RemoteLatencyBadge from '@/components/RemoteLatencyBadge.vue';
+import RemoteLatencyToggle from '@/components/RemoteLatencyToggle.vue';
+import { useRemoteLatency } from './useRemoteLatency.mjs';
+
 /*
  *   sonic-client-web  Front end of Sonic cloud real machine platform.
  *   Copyright (C) 2022 SonicCloudOrg
@@ -32,6 +36,7 @@ import { isIosTap, mapIosPointer, iosContentRect } from './IOSPointer.mjs';
 import { createIosLiveTouch } from './IOSLiveTouch.mjs';
 import { createIosMouse } from './IOSMouse.mjs';
 import { createIosKeyboard } from './IOSKeyboard.mjs';
+import { videoPacket } from './RemoteLatency.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
 import { createIosRecovery, probeIosDevice } from './IOSRecovery.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
@@ -105,6 +110,7 @@ let imgHeight = 0;
 const loading = ref(false);
 const connectionError = ref('');
 const connectionReady = ref(false);
+const { enabled: showLatency, milliseconds: latencyMs, receive: receiveLatency, presented: presentLatency, reset: resetLatency } = useRemoteLatency(() => websocket, () => connectionReady.value);
 const connectionState = ref('connecting');
 let frameTimer;
 let lastFrameAt = 0;
@@ -589,6 +595,7 @@ const livePointerUp = event => {
 window.addEventListener('blur', cancelLivePointer);
 document.addEventListener('visibilitychange', visibilityLivePointer);
 const stopConnections = () => {
+  resetLatency();
   cancelLivePointer();
   mouse.reset();
   liveTouchActive.value = false;
@@ -648,13 +655,14 @@ const openSocket = async (token) => {
       return;
     }
     connectionError.value = '正在启动远控服务';
-    screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
+    screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'), { presented: presentLatency });
     const auditTicket = await auditSession.connect(device.value.id);
     if (revision !== connectionRevision || !recovery.valid(token)) return;
     const suffix = `${agent.value.secretKey}/${device.value.udId}/${localStorage.getItem('SonicToken')}`;
     websocket = new WebSocket(`${endpoint}/websockets/ios/${suffix}?auditTicket=${encodeURIComponent(auditTicket)}`);
     terminalWebsocket = new WebSocket(`${endpoint}/websockets/ios/terminal/${suffix}`);
-    screenWebsocket = new WebSocket(`${endpoint}/websockets/ios/screen/${suffix}`);
+    screenWebsocket = new WebSocket(`${endpoint}/websockets/ios/screen/${suffix}?videoTiming=1`);
+    screenWebsocket.binaryType = 'arraybuffer';
     const updateReady = () => {
       connectionReady.value = isDriverFinish.value && !!oldBlob && [websocket, terminalWebsocket, screenWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
       if (connectionReady.value && oldBlob) clearTimeout(connectionTimer);
@@ -835,11 +843,16 @@ const terminalWebsocketOnmessage = (message) => {
   }
 };
 let oldBlob;
-let screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'));
+let screenRenderer = createIosFrameRenderer(() => document.getElementById('iosCap'), { presented: presentLatency });
 const screenWebsocketOnmessage = (message) => {
   if (typeof message.data === 'string') {
     try {
-      if (JSON.parse(message.data).state === 'expired') {
+      const status = JSON.parse(message.data);
+      if (status.msg === 'videoSource') {
+        resetLatency();
+        return;
+      }
+      if (status.state === 'expired') {
         recovery.finish('远控会话已到期，请重新连接');
         return;
       }
@@ -847,7 +860,7 @@ const screenWebsocketOnmessage = (message) => {
     failConnection('iOS 图像服务返回错误');
     return;
   }
-  oldBlob = message.data;
+  oldBlob = videoPacket(message.data).bytes;
   lastFrameAt = Date.now();
   clearTimeout(connectionTimer);
   recovery.frame();
@@ -855,6 +868,7 @@ const screenWebsocketOnmessage = (message) => {
   screenRenderer.push(message.data);
 };
 const websocketOnmessage = (message) => {
+  if (receiveLatency(JSON.parse(message.data))) return;
   switch (JSON.parse(message.data).msg) {
     case 'iosMouseResult': mouse.result(); break;
     case 'iosTextResult': {
@@ -877,7 +891,7 @@ const websocketOnmessage = (message) => {
       if (state === 'expired') {
         recovery.finish('远控会话已到期，请重新连接');
       } else if (state === 'signing_required') {
-        recovery.blocked('WDA 签名或描述文件不可用，请续签并部署 WDA 后重新连接');
+        recovery.blocked('设备拒绝启动 WDA。请检查“设置 → 通用 → VPN 与设备管理”中的开发者信任；已信任时由管理员检查 WDA 签名及描述文件');
       } else if (state === 'automation_unavailable') {
         recovery.blocked('系统启用 UI 自动化超时或授权被取消。请在设备上检查“启用 UI 自动化”提示并完成授权，然后点击重新连接；普通解锁不代表自动化已获授权');
       } else if (['locked', 'disconnected', 'busy', 'pairing'].includes(state)) {
@@ -1688,6 +1702,7 @@ const checkAlive = () => {
                 @mousedown="mousedown"
                 @mouseleave="mouseleave"
               />
+              <RemoteLatencyBadge :enabled="showLatency && connectionReady" :milliseconds="latencyMs" />
             </div>
             <el-button-group id="iOSpressKey">
               <el-button
@@ -1707,6 +1722,7 @@ const checkAlive = () => {
               <div><el-button size="small" type="info" circle aria-label="重新连接" @click="reconnect"><el-icon><Refresh /></el-icon></el-button></div>
             </el-tooltip>
             <div><RemoteFullscreen :target-id="'iosStage'" :disabled="!connectionReady || loading" /></div>
+            <div><RemoteLatencyToggle v-model="showLatency" /></div>
             <el-tooltip :content="liveTouchActive ? '关闭越狱连续触控' : `开启越狱连续触控：${liveTouchDetail}`"
               :placement="tabPosition == 'left' ? 'right' : 'left'" :enterable="false" :offset="15">
               <div style="margin-top: 4px">
