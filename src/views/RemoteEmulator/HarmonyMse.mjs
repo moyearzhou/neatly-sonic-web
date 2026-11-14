@@ -1,7 +1,9 @@
+import { VideoPresentation } from './VideoPresentation.mjs';
 // The Android remote already uses JMuxer/MediaSource, which also works on LAN HTTP.
 // Keep WebCodecs as the preferred path; this adapter never polls device screenshots.
 export class HarmonyMse {
-  constructor(video, canvas, Muxer, rendered, failed) {
+  constructor(video, canvas, Muxer, rendered, failed, presented = () => {}) {
+    this.presentation = new VideoPresentation(presented);
     this.video = video;
     this.canvas = canvas;
     this.rendered = rendered;
@@ -19,7 +21,7 @@ export class HarmonyMse {
       onReady: () => video.play().catch(failed),
       onError: failed,
     });
-    this.draw = () => {
+    this.draw = (_, metadata) => {
       if (this.closed) return;
       if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
         if (
@@ -31,6 +33,7 @@ export class HarmonyMse {
         }
         canvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0);
         rendered(video.videoWidth, video.videoHeight);
+        if (metadata) this.presentation.frame(metadata.mediaTime, performance.timeOrigin + metadata.expectedDisplayTime);
         // Recover live position after tab suspension instead of playing an old touch response.
         const ranges = video.buffered;
         if (ranges.length) {
@@ -99,8 +102,9 @@ export class HarmonyMse {
     // Quality/rotation changes SPS. Recreate MSE before feeding the new dimensions.
     if (signature && this.signature && signature !== this.signature) {
       this.muxer.reset();
+      this.presentation.reset();
       this.waitingForKey = true;
-      this.previous = undefined;
+      this.previousTimestamp = undefined;
     }
     if (signature) this.signature = signature;
     // Some firmware sends SPS/PPS in an unflagged, picture-free packet. Preserve both.
@@ -109,8 +113,9 @@ export class HarmonyMse {
     const buffers = Object.values(this.muxer.bufferControllers || {});
     if (buffers.some((buffer) => buffer.queue?.length > 2 * 1024 * 1024)) {
       this.muxer.reset();
+      this.presentation.reset();
       this.waitingForKey = true;
-      this.previous = undefined;
+      this.previousTimestamp = undefined;
     }
     if (this.waitingForKey && !metadata.keyFrame) return;
     if (metadata.keyFrame && this.sps && this.pps) {
@@ -123,27 +128,24 @@ export class HarmonyMse {
       bytes = joined;
     }
     this.waitingForKey = false;
-    if (this.previous) {
-      // Native PTS is microseconds. Supply explicit duration so JMuxer flushes each access unit.
-      const delta = (metadata.timestamp - this.previous.timestamp) / 1000;
-      // JMuxer retains the last NAL. A complete AUD plus start code terminates this picture,
-      // preventing a parameter-only partial frame from shifting the first IDR out of its sample.
-      const unit = new Uint8Array(this.previous.bytes.length + 6);
-      unit.set(this.previous.bytes);
-      unit.set([0, 0, 0, 1, 9, 240], this.previous.bytes.length);
-      this.muxer.feed({
-        video: unit,
-        duration: Math.max(1, Math.min(100, delta || 17)),
-      });
-    }
-    this.previous = { bytes, timestamp: metadata.timestamp };
+    // SDK timestamps are milliseconds. Idle gaps must not become seconds of
+    // queued media, and a complete picture must not wait for the next update.
+    const delta = metadata.timestamp - this.previousTimestamp;
+    const duration = delta > 0 && delta <= 34 ? Math.max(1, Math.round(delta)) : 17;
+    // Terminate JMuxer's last NAL so even a lone picture is emitted immediately.
+    const unit = new Uint8Array(bytes.length + 6);
+    unit.set(bytes);
+    unit.set([0, 0, 0, 1, 9, 240], bytes.length);
+    this.presentation.add(metadata.timestamp, duration);
+    this.muxer.feed({ video: unit, duration });
+    this.previousTimestamp = metadata.timestamp;
   }
   destroy() {
     this.closed = true;
     if (this.video.cancelVideoFrameCallback)
       this.video.cancelVideoFrameCallback(this.frame);
     else cancelAnimationFrame(this.frame);
-    this.previous = undefined;
+    this.previousTimestamp = undefined;
     this.muxer.destroy();
     this.video.pause();
     this.video.removeAttribute('src');

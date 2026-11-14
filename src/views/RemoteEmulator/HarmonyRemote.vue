@@ -1,5 +1,9 @@
 <script setup>
 import { createAuditSession } from './AuditSession.mjs';
+import RemoteLatencyBadge from '@/components/RemoteLatencyBadge.vue';
+import RemoteLatencyToggle from '@/components/RemoteLatencyToggle.vue';
+import { useRemoteLatency } from './useRemoteLatency.mjs';
+
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -91,6 +95,7 @@ const toolsBusy = ref(false),
   frameRate = ref(60);
 let appliedFrameRate = 60;
 const pending = new Map();
+const { enabled: showLatency, milliseconds: latencyMs, receive: receiveLatency, presented: presentLatency, reset: resetLatency } = useRemoteLatency(() => socket, () => ready.value, { maxClockWidth: 200, upperBound: true });
 const fps = ref(0),
   latency = ref(0),
   agentInfo = ref({}),
@@ -306,6 +311,7 @@ function cancelPointer() {
   pointer = null;
 }
 function disconnect() {
+  resetLatency();
   keyboard.reset();
   connectionRevision++;
   endpointAbort?.abort();
@@ -368,7 +374,7 @@ async function connect() {
     decoder = typeof VideoDecoder === 'undefined'
       ? new HarmonyMse(mseVideo.value, canvas.value, JMuxer, (width, height) => {
         screenRatio.value = width / height; frames++; hasFrame.value = true; lastFrameAt = Date.now();
-      }, failed)
+      }, failed, presentLatency)
       : new H264Decoder(
       (frame) => {
         try {
@@ -380,6 +386,7 @@ async function connect() {
             screenRatio.value = frame.displayWidth / frame.displayHeight;
           }
           c.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
+          presentLatency(frame.timestamp / 1000);
           frames++;
           hasFrame.value = true;
           lastFrameAt = Date.now();
@@ -412,6 +419,7 @@ async function connect() {
     socket.onmessage = (event) => {
       if (typeof event.data === 'string') {
         const value = JSON.parse(event.data);
+        if (receiveLatency(value)) return;
         if (value.type === 'toolOutput' || value.type === 'toolExit') toolListeners.forEach((listener) => listener(value));
         if (value.type === 'display') display = value;
         if (value.type === 'ready') {
@@ -443,7 +451,7 @@ async function connect() {
       decoder?.push(bytes.subarray(10), {
         config: !!bytes[0],
         keyFrame: !!bytes[1],
-        timestamp: view.getFloat64(2),
+        timestamp: view.getFloat64(2) * (decoder instanceof H264Decoder ? 1000 : 1),
       });
     };
     socket.onerror = () => {
@@ -632,6 +640,7 @@ onBeforeUnmount(() => {
                   @contextmenu="keyboard.rightClick($event, ready && pointer == null ? point($event) : null)"
                   @wheel="ready && pointer == null && keyboard.wheel($event, point($event))"
                 />
+                <RemoteLatencyBadge :enabled="showLatency && ready" :milliseconds="latencyMs" placeholder />
                 <div v-if="highlight" class="element-highlight" :style="highlight" />
               </div>
               <div class="phone-navigation">
@@ -647,6 +656,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <nav class="device-toolbar" :aria-label="t('harmonyRemote.tools')">
+              <RemoteLatencyToggle v-model="showLatency" description="编码输出至画面呈现的延迟上界，含校时不确定性；不含采集和编码耗时" />
               <el-popover placement="right" width="290" trigger="click">
                 <div style="margin-bottom: 10px">帧率</div>
                 <el-radio-group :model-value="frameRate" size="small" :disabled="!ready || videoBusy || toolsBusy" @change="changeFrameRate">

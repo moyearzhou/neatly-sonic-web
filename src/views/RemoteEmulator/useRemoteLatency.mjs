@@ -2,11 +2,12 @@ import { ref, watch, onBeforeUnmount } from 'vue';
 import { createRemoteLatency } from './RemoteLatency.mjs';
 
 const key = 'nealty.remote.latency.v1';
-export function useRemoteLatency(socket, ready) {
+export function useRemoteLatency(socket, ready, options = {}) {
   let stored;
   try { stored = localStorage.getItem(key); } catch { /* private browser storage */ }
   const enabled = ref(stored !== 'false'), milliseconds = ref(null);
   const monitor = createRemoteLatency({
+    ...options,
     send: value => {
       const connection = socket();
       if (connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 65536) return false;

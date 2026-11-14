@@ -1,5 +1,6 @@
-// Device capture -> local presentation. Probes calibrate clocks, never the badge.
-export function createRemoteLatency({ send, changed, now = () => performance.timeOrigin + performance.now() }) {
+// Paired source timestamp -> local presentation. Harmony opts into an
+// encoder-output upper bound; other sources retain capture-age semantics.
+export function createRemoteLatency({ send, changed, now = () => performance.timeOrigin + performance.now(), maxClockWidth = 40, upperBound = false }) {
   let pending, sequence = 0, sentAt = 0, presentedAt = 0, lastCapture = 0;
   let samples = [], offset;
   const clear = () => changed(null);
@@ -11,7 +12,7 @@ export function createRemoteLatency({ send, changed, now = () => performance.tim
     // Allow 1ms/second clock drift plus timestamp quantization on each bound.
     const low = Math.max(...samples.map(s => s.low - 1 - (time - s.at) / 1000));
     const high = Math.min(...samples.map(s => s.high + 1 + (time - s.at) / 1000));
-    offset = high >= low && high - low <= 40 ? { low, high } : undefined;
+    offset = high >= low && high - low <= maxClockWidth ? { low, high } : undefined;
   };
   return {
     tick() {
@@ -19,7 +20,7 @@ export function createRemoteLatency({ send, changed, now = () => performance.tim
       calibrate(time);
       if (!offset || presentedAt && time - presentedAt > 1500) clear();
       if (pending && time - sentAt < 3000) return;
-      if (sequence && time - sentAt < (offset ? 3000 : 250)) return;
+      if (sequence && time - sentAt < (offset && offset.high - offset.low <= maxClockWidth - 10 ? 3000 : 250)) return;
       pending = `video-clock-${++sequence}`; sentAt = time;
       if (!send({ type: 'videoClock', id: pending })) pending = undefined;
     },
@@ -40,8 +41,10 @@ export function createRemoteLatency({ send, changed, now = () => performance.tim
       if (!offset || !Number.isFinite(at) || at > time + 5 || time - at > 1500 ||
           !Number.isFinite(captureTime) || captureTime <= lastCapture || captureTime <= 0) return;
       const low = at + offset.low - captureTime, high = at + offset.high - captureTime;
-      if (low < 0 || high > 60000) { clear(); return; }
-      lastCapture = captureTime; presentedAt = at; changed(Math.round((low + high) / 2));
+      if ((!upperBound && low < 0) || high < 0 || high > 60000) { clear(); return; }
+      // Shell clock probes are broader than native probes. Publish their causal
+      // upper bound explicitly instead of pretending the midpoint is precise.
+      lastCapture = captureTime; presentedAt = at; changed(upperBound ? Math.ceil(high) : Math.round((low + high) / 2));
     },
     reset() { pending = undefined; samples = []; offset = undefined; lastCapture = presentedAt = 0; clear(); },
   };
