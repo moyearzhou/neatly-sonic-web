@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { sendIfOpen } from '../src/views/RemoteEmulator/AgentEndpoint.mjs';
 
 const source = await readFile(new URL('../src/views/RemoteEmulator/Scrcpy/index.js', import.meta.url), 'utf8');
 class Socket extends EventTarget {
@@ -11,12 +10,12 @@ class Socket extends EventTarget {
 }
 class Muxer { feed() {} destroy() {} reset() {} }
 globalThis.WebSocket = Socket;
-globalThis.window = {};
-globalThis.document = { getElementById: () => ({ buffered: { length: 0 } }) };
-globalThis.testSendIfOpen = sendIfOpen;
+globalThis.window = new EventTarget();
+globalThis.document = { getElementById: () => ({ buffered: { length: 0 }, addEventListener() {}, removeEventListener() {} }) };
 globalThis.testMuxer = Muxer;
 const transformed = source.replace("import JMuxer from 'jmuxer';", 'const JMuxer = globalThis.testMuxer;')
-  .replace("import { sendIfOpen } from '../AgentEndpoint.mjs';", 'const sendIfOpen = globalThis.testSendIfOpen;');
+  .replace("import H264Decoder from '../H264Decoder';", 'const H264Decoder = undefined;')
+  .replace(/from '(\.\.?\/[^']+\.mjs)'/g, (_, path) => `from '${new URL(path, new URL('../src/views/RemoteEmulator/Scrcpy/index.js', import.meta.url)).href}'`);
 const { default: Scrcpy } = await import(`data:text/javascript;base64,${Buffer.from(transformed).toString('base64')}`);
 
 test('switch before OPEN does not throw and sends latest initialization exactly once on OPEN', () => {
@@ -43,6 +42,6 @@ test('network close notifies UI; explicit teardown suppresses callback and close
 });
 test('page focus with empty video buffer does not throw', () => {
   const player = new Scrcpy({ socketURL: 'ws://agent', excuteMode: 'Scrcpy' });
-  assert.doesNotThrow(() => window.onfocus());
+  assert.doesNotThrow(() => window.dispatchEvent(new Event('focus')));
   player.destroy();
 });

@@ -16,6 +16,10 @@
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import JMuxer from 'jmuxer';
+import { videoPacket } from '../RemoteLatency.mjs';
+import { LiveVideo, catchUpLiveVideo } from './LiveVideo.mjs';
+import H264Decoder from '../H264Decoder';
+import { CanvasVideo } from './CanvasVideo.mjs';
 import { sendIfOpen } from '../AgentEndpoint.mjs';
 
 class Scrcpy {
@@ -43,18 +47,49 @@ class Scrcpy {
 
   initial(props) {
     // 初始化播放器
-    if (!this.jmuxer && this.excuteMode == 'Scrcpy') {
+    if (!this.jmuxer && !this.canvasVideo && this.excuteMode == 'Scrcpy') {
       const {
         node, // video dom节点
       } = props;
+      this.video = document.getElementById(node || 'player');
+      const canvas = props.canvasNode && document.getElementById(props.canvasNode);
+      if (canvas && typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function') {
+        this.canvasVideo = new CanvasVideo({ canvas, Decoder: H264Decoder,
+          presented: (capture, at) => props.onpresented?.(capture, at), error: e => props.onclose?.(e) });
+        props.onCanvas?.(true);
+        return;
+      }
+      props.onCanvas?.(false);
+      const presented = (now, metadata) => {
+        if (!this.jmuxer) return;
+        this.liveVideo.frame(metadata.mediaTime, performance.timeOrigin + metadata.expectedDisplayTime);
+        this.frameCallback = this.video.requestVideoFrameCallback(presented);
+      };
+      if (this.video?.requestVideoFrameCallback) this.frameCallback = this.video.requestVideoFrameCallback(presented);
       this.jmuxer = new JMuxer({
         node: node || 'player',
         mode: 'video',
         flushingTime: 0,
         fps: 60,
+        maxDelay: 150,
         // readFpsFromTrack: true,
         debug: false,
       });
+      this.liveVideo = new LiveVideo(this.jmuxer, (capture, at) => props.onpresented?.(capture, at));
+      this.waiting = false;
+      this.onWaiting = () => { if (!this.video.seeking) this.waiting = true; };
+      this.onPlaying = () => { this.waiting = false; };
+      this.video?.addEventListener('waiting', this.onWaiting);
+      this.video?.addEventListener('playing', this.onPlaying);
+      this.lastSeek = 0;
+      this.playbackTimer = setInterval(() => {
+        const now = performance.now();
+        if (now - this.lastSeek < 250) return;
+        if (catchUpLiveVideo(this.video, this.waiting)) {
+          this.lastSeek = now;
+          this.waiting = false;
+        }
+      }, 50);
     }
   }
 
@@ -74,9 +109,7 @@ class Scrcpy {
           this.excuteMode == 'Scrcpy'
         ) {
           // console.log('feed!', this.excuteMode);
-          this.jmuxer.feed({
-            video: new Uint8Array(event.data),
-          });
+          (this.canvasVideo || this.liveVideo)?.feed(videoPacket(event.data));
         } else {
           onmessage && onmessage(event);
         }
@@ -98,8 +131,7 @@ class Scrcpy {
   switchMode = (mode) => {
     if (this.excuteMode === mode) return;
     this.excuteMode = mode;
-    this.jmuxer?.destroy();
-    this.jmuxer = null;
+    this.destroyPlayer();
     this.initial(this.props);
     sendIfOpen(this.websocket,
       JSON.stringify({
@@ -113,25 +145,38 @@ class Scrcpy {
     }
   };
 
-  destroy() {
+  resetPlayer() {
+    this.destroyPlayer();
+    this.initial(this.props);
+  }
+
+  destroyPlayer() {
+    this.canvasVideo?.destroy();
+    this.canvasVideo = null;
+    clearInterval(this.playbackTimer);
+    this.video?.removeEventListener('waiting', this.onWaiting);
+    this.video?.removeEventListener('playing', this.onPlaying);
+    if (this.frameCallback !== undefined) this.video?.cancelVideoFrameCallback?.(this.frameCallback);
+    this.frameCallback = undefined;
+    this.liveVideo = null;
     this.jmuxer && this.jmuxer.destroy();
-    // 释放内存
     this.jmuxer = null;
+  }
+
+  destroy() {
+    this.destroyPlayer();
     if (this.websocket) {
       // Explicit teardown must not trigger a stale session's failure callback.
       this.props.onclose = null;
       this.websocket.close();
       this.websocket = null;
     }
-    window.onfocus = null;
+    window.removeEventListener('focus', this.focusHandler);
   }
 
   onPageFocus() {
-    const videoDom = document.getElementById(this.props?.node || 'player');
-    window.onfocus = function () {
-      // 将当前播放进度更新至当前最新缓冲时间
-      if (videoDom?.buffered.length) videoDom.currentTime = videoDom.buffered.end(videoDom.buffered.length - 1);
-    };
+    this.focusHandler = () => catchUpLiveVideo(this.video, true);
+    window.addEventListener('focus', this.focusHandler);
   }
 }
 

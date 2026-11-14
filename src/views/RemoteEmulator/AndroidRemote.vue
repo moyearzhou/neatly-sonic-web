@@ -1,5 +1,9 @@
 <script setup>
 import { createAuditSession } from './AuditSession.mjs';
+import RemoteLatencyBadge from '@/components/RemoteLatencyBadge.vue';
+import RemoteLatencyToggle from '@/components/RemoteLatencyToggle.vue';
+import { useRemoteLatency } from './useRemoteLatency.mjs';
+
 /*
  *   sonic-client-web  Front end of Sonic cloud real machine platform.
  *   Copyright (C) 2022 SonicCloudOrg
@@ -92,8 +96,10 @@ const { t: $t } = useI18n();
 
 const { toClipboard } = useClipboard();
 const route = useRoute();
+const codecCanvas = ref(false);
+const scrcpySurface = () => document.getElementById(codecCanvas.value ? 'scrcpy-canvas' : 'scrcpy-video');
 let auditFrameAt = 0;
-const auditSession = createAuditSession({ api: axios, parentId: route.query.auditSession, source: () => screenMode.value === 'Scrcpy' ? document.getElementById('scrcpy-video') : document.getElementById('canvas'), frameAt: () => auditFrameAt, ready: () => controlReady.value });
+const auditSession = createAuditSession({ api: axios, parentId: route.query.auditSession, source: () => screenMode.value === 'Scrcpy' ? scrcpySurface() : document.getElementById('canvas'), frameAt: () => auditFrameAt, ready: () => controlReady.value });
 onBeforeUnmount(() => { auditSession.close(); });
 const store = useStore();
 const router = useRouter();
@@ -111,6 +117,7 @@ const loading = ref(false);
 const driverLoading = ref(false);
 const connectionError = ref('');
 const controlReady = ref(false);
+const { enabled: showLatency, milliseconds: latencyMs, receive: receiveLatency, presented: presentLatency, reset: resetLatency } = useRemoteLatency(() => websocket, () => controlReady.value);
 let endpoint = '';
 let connectionAbort = null;
 let connectionTimer = null;
@@ -445,7 +452,7 @@ const removeScreen = () => {
 const getVideoScreenshot = () => {
   const canvas = document.createElement('canvas');
   const canvasCtx = canvas.getContext('2d');
-  const video = document.getElementById('scrcpy-video');
+  const video = scrcpySurface();
   // 默认生成图片大小
   let w;
   let h;
@@ -471,8 +478,8 @@ const getVideoScreenshot = () => {
     video,
     0,
     0,
-    video.videoWidth,
-    video.videoHeight,
+    video.videoWidth || video.width,
+    video.videoHeight || video.height,
     0,
     0,
     w,
@@ -517,6 +524,7 @@ const setImgData = () => {
   isShowImg.value = true;
 };
 const stopConnections = () => {
+  resetLatency();
   libraryInstalling.value = false;
   connectionGeneration += 1;
   connectionAbort?.abort();
@@ -571,9 +579,12 @@ const openSocket = async () => {
     websocket.onclose = failed;
     websocket.onerror = failed;
     __Scrcpy = new Scrcpy({
-      socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}`,
+      socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}?videoTiming=1`,
       node: 'scrcpy-video',
+      canvasNode: 'scrcpy-canvas',
+      onCanvas: enabled => { codecCanvas.value = enabled; },
       onmessage: screenWebsocketOnmessage,
+      onpresented: (capture, at) => { auditFrameAt = Date.now(); presentLatency(capture, at); },
       onframe: () => { auditFrameAt = Date.now(); imageReady = true; loading.value = false; updateReady(); },
       onclose: failed,
       excuteMode: screenMode.value,
@@ -596,7 +607,9 @@ const openSocket = async () => {
 const reconnect = () => {
   // Refresh device/Agent data too, so changed remote addresses take effect without a page reload.
   stopConnections();
-  getDeviceById(route.params.deviceId);
+  // Server-side teardown releases the device asynchronously. Do not interpret
+  // our just-closed session's transient busy status as somebody else's device.
+  getDeviceById(route.params.deviceId, 12);
 };
 const sendLogcat = () => {
   sendIfOpen(terminalWebsocket,
@@ -758,7 +771,7 @@ const screenWebsocketOnmessage = (message) => {
         // 旋转需要重置一下jmuxer
         if (screenMode.value == 'Scrcpy') {
           // 重置播放器
-          __Scrcpy.jmuxer && __Scrcpy.jmuxer.reset();
+          if (__Scrcpy.jmuxer) __Scrcpy.resetPlayer();
         }
         break;
       }
@@ -793,6 +806,7 @@ const screenWebsocketOnmessage = (message) => {
   }
 };
 const websocketOnmessage = (message) => {
+  if (receiveLatency(JSON.parse(message.data))) return;
   switch (JSON.parse(message.data).msg) {
     case 'controlUnavailable': failConnection('安卓触控通道已断开，请重新连接'); break;
     case 'perfDetail':
@@ -1524,7 +1538,7 @@ const changeScreenMode = (type, isInit) => {
     touchWrapper = document.getElementById('canvas');
   } else {
     oldBlob = undefined; // 清除记录
-    touchWrapper = document.getElementById('scrcpy-video');
+    touchWrapper = scrcpySurface();
   }
   // 储存最后模式
   window.localStorage.setItem('screenMode', type);
@@ -1710,7 +1724,7 @@ onBeforeUnmount(() => {
   deviceRequestGeneration += 1;
   stopConnections();
 });
-const getDeviceById = (id) => {
+const getDeviceById = (id, releaseRetries = 0) => {
   connectionError.value = '';
   loading.value = true;
   const requestGeneration = ++deviceRequestGeneration;
@@ -1719,6 +1733,12 @@ const getDeviceById = (id) => {
     if (resp.code === 2000) {
       device.value = resp.data;
       if (device.value.status !== 'ONLINE') {
+        if (releaseRetries > 0) {
+          setTimeout(() => {
+            if (requestGeneration === deviceRequestGeneration) getDeviceById(id, releaseRetries - 1);
+          }, 250);
+          return;
+        }
         ElMessage.error({
           message: $t('androidRemoteTS.deviceFail'),
         });
@@ -2020,7 +2040,7 @@ const checkAlive = () => {
                 @keyup.enter="enterInputHandle"
               />
               <video
-                v-show="screenMode == 'Scrcpy'"
+                v-show="screenMode == 'Scrcpy' && !codecCanvas"
                 id="scrcpy-video"
                 class="remote-screen"
                 style="display: inline-block; min-height: 100%"
@@ -2039,6 +2059,17 @@ const checkAlive = () => {
                 @mouseleave="mouseleave"
               />
               <canvas
+                v-show="screenMode == 'Scrcpy' && codecCanvas"
+                id="scrcpy-canvas"
+                class="remote-screen"
+                style="display: inline-block"
+                :style="canvasRectInfo"
+                @mouseup="mouseup"
+                @mousemove="mousemove"
+                @mousedown="mousedown"
+                @mouseleave="mouseleave"
+              />
+              <canvas
                 v-show="screenMode != 'Scrcpy'"
                 id="canvas"
                 class="remote-screen"
@@ -2049,6 +2080,7 @@ const checkAlive = () => {
                 @mousedown="mousedown"
                 @mouseleave="mouseleave"
               />
+              <RemoteLatencyBadge :enabled="showLatency && controlReady" :milliseconds="latencyMs" />
               <audio id="audio-player" hidden></audio>
             </div>
             <el-button-group id="pressKey">
@@ -2099,6 +2131,7 @@ const checkAlive = () => {
               <div><el-button size="small" type="info" circle aria-label="重新连接" @click="reconnect"><el-icon><Refresh /></el-icon></el-button></div>
             </el-tooltip>
             <div><RemoteFullscreen target-id="android-screen-stage" :disabled="!controlReady || loading" /></div>
+            <div><RemoteLatencyToggle v-model="showLatency" /></div>
             <el-tooltip
               :enterable="false"
               effect="dark"
