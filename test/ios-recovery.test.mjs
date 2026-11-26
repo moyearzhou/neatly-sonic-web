@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createIosRecovery, probeIosDevice } from '../src/views/RemoteEmulator/IOSRecovery.mjs';
+import { createIosRecovery, probeIosDevice, blockUnavailableIosDeveloper, iosDeveloperUnavailableMessage } from '../src/views/RemoteEmulator/IOSRecovery.mjs';
 
 function setup() {
   let now = 0;
@@ -90,6 +90,15 @@ class FakeSocket {
   send(data) { this.sent = JSON.parse(data); }
   close() { this.readyState = 3; this.onclose?.(); }
 }
+test('developer transport failure keeps its reason and does not restart WDA', () => {
+  const s = setup(); s.recovery.start();
+  assert.equal(blockUnavailableIosDeveloper('ready', s.recovery), false);
+  assert.equal(blockUnavailableIosDeveloper('developer_unavailable', s.recovery), true);
+  s.recovery.failed('socket closed');
+  assert.equal(s.tasks.size, 0);
+  assert.equal(s.connects.length, 1);
+  assert.deepEqual(s.states.at(-1), ['exhausted', iosDeveloperUnavailableMessage]);
+});
 test('preflight reads device state without opening a remote session and cleans up', async () => {
   const promise = probeIosDevice('ws://agent', 'key', 'device', { WebSocketClass: FakeSocket });
   const socket = FakeSocket.last; socket.readyState = 1; socket.onopen();

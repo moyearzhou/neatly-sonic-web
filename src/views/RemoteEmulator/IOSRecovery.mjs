@@ -1,5 +1,13 @@
 // Waiting for a cable/passcode is cheap polling; only actual connection failures
 // use a short recovery burst followed by a low-frequency retry. Stable video resets the burst.
+export const iosDeveloperUnavailableMessage = 'Mac 的 iOS 开发连接不可用，WDA 无法启动；请在 Mac 的 Xcode 设备窗口确认连接恢复后重试';
+
+export function blockUnavailableIosDeveloper(state, recovery) {
+  if (state !== 'developer_unavailable') return false;
+  recovery.blocked(iosDeveloperUnavailableMessage);
+  return true;
+}
+
 export function createIosRecovery({ connect, stop, status, schedule = setTimeout, cancel = clearTimeout, now = Date.now }) {
   let timer;
   let enabled = false;

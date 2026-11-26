@@ -38,7 +38,7 @@ import { createIosMouse } from './IOSMouse.mjs';
 import { createIosKeyboard } from './IOSKeyboard.mjs';
 import { videoPacket } from './RemoteLatency.mjs';
 import { createIosFrameRenderer } from './IOSFrameRenderer.mjs';
-import { createIosRecovery, probeIosDevice } from './IOSRecovery.mjs';
+import { createIosRecovery, probeIosDevice, blockUnavailableIosDeveloper } from './IOSRecovery.mjs';
 import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
@@ -650,6 +650,7 @@ const openSocket = async (token) => {
     if (revision !== connectionRevision || !recovery.valid(token)) return;
     const state = await probeIosDevice(endpoint, agent.value.secretKey, device.value.udId, { signal: endpointAbort.signal });
     if (revision !== connectionRevision || !recovery.valid(token)) return;
+    if (blockUnavailableIosDeveloper(state, recovery)) return;
     if (['locked', 'disconnected', 'busy', 'pairing'].includes(state)) {
       recovery.wait(state);
       return;
@@ -888,6 +889,7 @@ const websocketOnmessage = (message) => {
     }
     case 'iosConnection': {
       const state = JSON.parse(message.data).state;
+      if (blockUnavailableIosDeveloper(state, recovery)) break;
       if (state === 'expired') {
         recovery.finish('远控会话已到期，请重新连接');
       } else if (state === 'signing_required') {
