@@ -85,7 +85,7 @@ import AudioProcessor from '@/lib/audio-processor';
 import wifiLogo from '@/assets/img/wifi.png';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import Scrcpy from './Scrcpy';
-import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
+import { remoteAdbAddress, resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import PocoPane from '../../components/PocoPane.vue';
 import AndroidPerf from '../../components/AndroidPerf.vue';
 import RemotePageHeader from '../../components/RemotePageHeader.vue';
@@ -525,6 +525,8 @@ const setImgData = () => {
 };
 const stopConnections = () => {
   resetLatency();
+  remoteAdbUrl.value = '';
+  remoteAdbLoading.value = true;
   libraryInstalling.value = false;
   connectionGeneration += 1;
   connectionAbort?.abort();
@@ -871,14 +873,8 @@ const websocketOnmessage = (message) => {
     }
     case 'sas': {
       remoteAdbLoading.value = false;
-      if (
-        JSON.parse(message.data).isEnable &&
-        JSON.parse(message.data).port > 0
-      ) {
-        remoteAdbUrl.value = `${new URL(endpoint).hostname}:${
-          JSON.parse(message.data).port
-        }`;
-      }
+      const share = JSON.parse(message.data);
+      remoteAdbUrl.value = share.isEnable ? remoteAdbAddress(agent.value, share.port) : '';
       break;
     }
     case 'tree': {

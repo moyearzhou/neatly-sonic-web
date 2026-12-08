@@ -22,6 +22,20 @@ export function agentEndpoints(agent, protocol = globalThis.location?.protocol) 
   return [...new Set(candidates)].filter(url => protocol !== 'https:' || url.startsWith('wss:'));
 }
 
+// ADB uses a separate TCP port; an HTTPS/WSS proxy does not forward that port.
+export function remoteAdbAddress(agent, port) {
+  const host = agent.host?.trim();
+  const tcpPort = Number(port);
+  if (!host || host === 'unknown' || !Number.isInteger(tcpPort) || tcpPort < 1 || tcpPort > 65535) return '';
+  const bracketedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  try {
+    const url = new URL(normalizeAgentUrl(`ws://${bracketedHost}:${tcpPort}`));
+    return `${url.hostname}:${tcpPort}`;
+  } catch {
+    return '';
+  }
+}
+
 export function probeAgent(base, key, { signal, timeout = 1500, WebSocketClass = globalThis.WebSocket } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('连接已取消')); return; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentEndpoints, normalizeAgentUrl, resolveAgentEndpoint, probeAgent, sendIfOpen } from '../src/views/RemoteEmulator/AgentEndpoint.mjs';
+import { agentEndpoints, normalizeAgentUrl, remoteAdbAddress, resolveAgentEndpoint, probeAgent, sendIfOpen } from '../src/views/RemoteEmulator/AgentEndpoint.mjs';
 const agent = { host: '192.168.1.2', port: 7777, secretKey: 'test', remoteUrl: 'http://mini.example.ts.net:7777' };
 
 test('LAN first, configured MagicDNS fallback; no page-host substitution', () => {
@@ -15,6 +15,21 @@ test('invalid endpoints rejected; HTTPS requires secure endpoint', () => {
   }
   assert.deepEqual(agentEndpoints({ ...agent, remoteUrl: 'wss://remote.example:8443' }, 'https:'), ['wss://remote.example:8443']);
   assert.deepEqual(agentEndpoints(agent, 'https:'), []);
+});
+test('ADB uses the reported TCP host when remote control uses an HTTPS proxy', () => {
+  const nas = { ...agent, host: '100.112.227.56', remoteUrl: 'wss://proxy.example.com' };
+  assert.equal(remoteAdbAddress(nas, 39689), '100.112.227.56:39689');
+  assert.equal(remoteAdbAddress(nas, 43153), '100.112.227.56:43153');
+  assert.equal(remoteAdbAddress(agent, 5038), '192.168.1.2:5038');
+  assert.deepEqual(agentEndpoints(nas, 'https:'), ['wss://proxy.example.com']);
+});
+test('ADB supports IPv6 and never substitutes a proxy for a missing or invalid TCP address', () => {
+  assert.equal(remoteAdbAddress({ host: 'fd7a:115c:a1e0::1' }, 39689), '[fd7a:115c:a1e0::1]:39689');
+  assert.equal(remoteAdbAddress({ host: '[::1]' }, 5038), '[::1]:5038');
+  for (const host of ['', 'unknown', 'ws://agent', 'agent/path', 'user@agent']) {
+    assert.equal(remoteAdbAddress({ host, remoteUrl: 'wss://proxy.example.com' }, 39689), '');
+  }
+  for (const port of [0, -1, 65536, 1.5, 'invalid']) assert.equal(remoteAdbAddress(agent, port), '');
 });
 test('reachable LAN never attempts remote; failing LAN falls back', async () => {
   const attempts = [];
