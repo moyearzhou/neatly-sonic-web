@@ -80,6 +80,7 @@ onMounted(() => {
             <i class="el-icon-document"></i>
             <span>审计管理</span>
           </template>
+          <el-menu-item index="/Setting/RemoteSessions">远程会话</el-menu-item>
           <el-menu-item index="/Setting/AuditSessions">操作会话</el-menu-item>
           <el-menu-item index="/Setting/AuditSettings">审计设置</el-menu-item>
           <el-menu-item

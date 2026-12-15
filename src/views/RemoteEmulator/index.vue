@@ -16,12 +16,30 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import AndroidRemote from './AndroidRemote.vue';
+import ManagedRemote from './ManagedRemote.vue';
+import { activeSessions } from './ManagedRemoteApi.mjs';
 
 const { t: $t } = useI18n();
+
+const route = useRoute();
+const managedSession = ref(null);
+const checkingSession = ref(true);
+watch(() => route.params.deviceId, async (id, _old, onInvalidate) => {
+  let valid = true;
+  onInvalidate(() => { valid = false; });
+  checkingSession.value = true;
+  managedSession.value = null;
+  try {
+    const sessions = await activeSessions(Number(id));
+    if (valid) managedSession.value = sessions[0];
+  } catch { /* Older centers do not have the managed-session API. */ }
+  finally { if (valid) checkingSession.value = false; }
+}, { immediate: true });
 
 let mouseMoveTime = 0;
 const startPosition = { x: 0, y: 0 };
@@ -170,7 +188,8 @@ const saveLastSplitObj = () => {
 </script>
 
 <template>
-  <div class="index">
+  <ManagedRemote v-if="managedSession" :key="route.params.deviceId" :device-id="Number(route.params.deviceId)" :session="managedSession" />
+  <div v-else-if="!checkingSession" class="index">
     <el-tooltip
       :enterable="false"
       effect="dark"

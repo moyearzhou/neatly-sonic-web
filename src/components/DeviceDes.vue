@@ -400,9 +400,9 @@ const findAgentById = (id) => {
       <el-button
         type="primary"
         size="mini"
-        :disabled="device.status !== 'ONLINE'"
+        :disabled="device.status !== 'ONLINE' && !(device.platform === 1 && ['DEBUGGING', 'TESTING'].includes(device.status))"
         @click="jump(device.id, device.platform)"
-        >{{ $t('devices.useRightNow') }}
+        >{{ device.status === 'ONLINE' ? $t('devices.useRightNow') : '监看' }}
       </el-button>
       <el-popover placement="top" width="340px" trigger="hover">
         <el-form

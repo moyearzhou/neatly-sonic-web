@@ -191,6 +191,7 @@ const getRoutes = () => [
     component: () => import('../views/Setting/Index.vue'),
     redirect: { name: 'Resources' },
     children: [
+      { path: 'RemoteSessions', component: () => import('../views/Setting/RemoteSessions.vue'), meta: { title: '远程会话' } },
       { path: 'AuditReplay', component: () => import('../views/AuditReplay.vue'), meta: { title: '会话重放' } },
       { path: 'AuditSessions', component: () => import('../views/AuditSessions.vue'), meta: { title: '操作会话' } },
       { path: 'AuditSettings', component: () => import('../views/AuditSettings.vue'), meta: { title: '审计设置' } },
