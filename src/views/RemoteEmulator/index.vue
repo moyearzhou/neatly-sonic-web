@@ -22,47 +22,21 @@ import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import AndroidRemote from './AndroidRemote.vue';
 import ManagedRemote from './ManagedRemote.vue';
-import { activeSessions, sessionChange } from './ManagedRemoteApi.mjs';
+import { activeSessions } from './ManagedRemoteApi.mjs';
 
 const { t: $t } = useI18n();
 
 const route = useRoute();
 const managedSession = ref(null);
 const checkingSession = ref(true);
-const sessionError = ref('');
 watch(() => route.params.deviceId, async (id, _old, onInvalidate) => {
   let valid = true;
   onInvalidate(() => { valid = false; });
   checkingSession.value = true;
   managedSession.value = null;
-  sessionError.value = '';
-  const url = new URL(window.location.href);
-  const startSession = url.searchParams.get('startSession') === '1';
-  if (startSession) {
-    url.searchParams.delete('startSession');
-    window.history.replaceState(window.history.state, '', url);
-  }
   try {
     const sessions = await activeSessions(Number(id));
-    if (!valid) return;
-    if (sessions[0] || !startSession) {
-      managedSession.value = sessions[0];
-      return;
-    }
-    try {
-      const record = await sessionChange('', { deviceId: Number(id) });
-      if (!valid) return;
-      window.history.replaceState({ ...window.history.state,
-        newMstSession: { id: record.id, revision: record.revision } }, '');
-      managedSession.value = { ...record, canView: true };
-    } catch (error) {
-      if (!valid || error.message === 'Agent 当前不支持远程会话或不在线') return;
-      // Another user may have started a session while this page was opening.
-      const sessions = await activeSessions(Number(id)).catch(() => []);
-      if (!valid) return;
-      managedSession.value = sessions[0];
-      if (!managedSession.value) sessionError.value = error.message;
-    }
+    if (valid) managedSession.value = sessions[0];
   } catch {
     // Older centers fall back to the existing remote view.
   } finally { if (valid) checkingSession.value = false; }
@@ -216,7 +190,6 @@ const saveLastSplitObj = () => {
 
 <template>
   <ManagedRemote v-if="managedSession" :key="route.params.deviceId" :device-id="Number(route.params.deviceId)" :session="managedSession" />
-  <el-alert v-else-if="sessionError" :title="sessionError" type="error" :closable="false" />
   <div v-else-if="!checkingSession" class="index">
     <el-tooltip
       :enterable="false"
