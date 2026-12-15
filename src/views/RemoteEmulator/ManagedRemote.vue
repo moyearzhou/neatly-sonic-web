@@ -14,6 +14,7 @@ const online = ref(false);
 const error = ref('');
 const busy = ref(false);
 const command = ref('');
+const ended = ref(false);
 const { toClipboard } = useClipboard();
 const router = useRouter();
 const geometry = ref(null);
@@ -24,6 +25,7 @@ let connection;
 let decoder;
 let origin;
 let refreshTimer;
+let mounted = false;
 
 function close() {
   connection?.abort();
@@ -36,16 +38,34 @@ function close() {
   decoder = null;
 }
 
+function showEnded() {
+  close();
+  clearInterval(refreshTimer);
+  controlId = undefined;
+  command.value = '';
+  ended.value = true;
+}
+
+function reopen() {
+  // Load current availability and let the normal remote entry choose the view.
+  window.location.reload();
+}
+
 async function refresh() {
+  if (ended.value) return;
   try {
     const records = await activeSessions(props.deviceId);
+    if (!mounted || ended.value) return;
     const next = records.find(item => item.id === props.session.id);
     if (next) current.value = next;
-    else { close(); error.value = '会话已结束'; }
-  } catch (err) { error.value = err.message; }
+    else showEnded();
+  } catch (err) {
+    if (mounted && !ended.value && !error.value) error.value = err.message;
+  }
 }
 
 async function join() {
+  if (ended.value) return;
   close();
   error.value = '';
   connection = new AbortController();
@@ -72,7 +92,12 @@ async function join() {
       },
     }, signal);
     if (!signal.aborted) { socket = joined; online.value = true; }
-  } catch (err) { if (!signal.aborted) error.value = err.message; }
+  } catch (err) {
+    if (signal.aborted) return;
+    error.value = err.message;
+    // Joining can discover and release an old lease on the server.
+    await refresh();
+  }
 }
 
 async function run(action) {
@@ -108,10 +133,15 @@ async function copyAdbCommand() {
 async function endSession() {
   if (!window.confirm('结束会话并断开远控和 ADB？')) return;
   await run(async () => {
-    await sessionChange('end', { sessionId: current.value.id });
-    close();
-    command.value = '';
-    error.value = '会话已结束';
+    const result = await sessionChange('end', { sessionId: current.value.id });
+    if (result.state === 'ENDED') {
+      showEnded();
+    } else {
+      current.value = result;
+      close();
+      command.value = '';
+      error.value = '正在释放设备';
+    }
   });
 }
 
@@ -140,6 +170,7 @@ function pointerUp(event) {
 }
 
 onMounted(() => {
+  mounted = true;
   const state = window.history.state;
   const intent = state?.newMstSession;
   if (intent) {
@@ -151,33 +182,43 @@ onMounted(() => {
   else if (current.value.canView) join();
   refreshTimer = setInterval(refresh, 5000);
 });
-onBeforeUnmount(() => { clearInterval(refreshTimer); close(); });
+onBeforeUnmount(() => {
+  mounted = false;
+  clearInterval(refreshTimer);
+  close();
+});
 </script>
 
 <template>
   <section class="managed-view">
-    <div class="managed-status">
-      <strong>Android 远程会话</strong>
-      <el-tag :type="controller ? 'success' : 'info'">{{ controller ? '正在操作' : online ? '只读监看' : '未连接' }}</el-tag>
-      <span v-if="current.operator">操作者 {{ current.operator }}</span>
-      <span v-if="current.expiresAt">到期 {{ new Date(current.expiresAt).toLocaleString() }}</span>
-      <el-button v-if="takeOver" :loading="busy" type="primary" size="small" @click="claim">接管操作</el-button>
-      <el-button v-if="!online && current.canView" size="small" @click="join">重新连接</el-button>
+    <div v-if="ended" class="managed-status">
+      <strong>会话已结束</strong>
+      <el-button type="primary" size="small" @click="reopen">重新打开远控</el-button>
     </div>
-    <el-alert v-if="current.waitingForTask" title="等待执行器确认任务已停止。确认后可再次接管。" type="warning" :closable="false" />
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <video v-if="current.canView" ref="video" class="managed-display" autoplay muted playsinline
-      @pointerdown="pointerDown" @pointerup="pointerUp" @pointercancel="origin = null" />
-    <p v-else>设备已占用</p>
-    <div v-if="controller" class="managed-controls">
-      <el-button size="small" @click="send({ type: 'key', keyCode: 4 })">返回</el-button>
-      <el-button size="small" @click="send({ type: 'key', keyCode: 3 })">主页</el-button>
-      <el-button size="small" @click="send({ type: 'key', keyCode: 187 })">最近任务</el-button>
-      <el-button size="small" :disabled="busy" @click="endSession">结束会话</el-button>
-      <el-button :loading="busy" size="small" @click="copyAdbCommand">复制 ADB 命令</el-button>
-      <el-button size="small" @click="router.push({ path: '/Setting/RemoteSessions', query: { registerAdb: '1' } })">登记 ADB 客户端</el-button>
-      <el-input v-if="command" :model-value="command" readonly size="small" />
-    </div>
+    <template v-else>
+      <div class="managed-status">
+        <strong>Android 远程会话</strong>
+        <el-tag :type="controller ? 'success' : 'info'">{{ controller ? '正在操作' : online ? '只读监看' : '未连接' }}</el-tag>
+        <span v-if="current.operator">操作者 {{ current.operator }}</span>
+        <span v-if="current.expiresAt">到期 {{ new Date(current.expiresAt).toLocaleString() }}</span>
+        <el-button v-if="takeOver" :loading="busy" type="primary" size="small" @click="claim">接管操作</el-button>
+        <el-button v-if="!online && current.canView" size="small" @click="join">重新连接</el-button>
+      </div>
+      <el-alert v-if="current.waitingForTask" title="等待执行器确认任务已停止。确认后可再次接管。" type="warning" :closable="false" />
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <video v-if="current.canView" ref="video" class="managed-display" autoplay muted playsinline
+        @pointerdown="pointerDown" @pointerup="pointerUp" @pointercancel="origin = null" />
+      <p v-else>设备已占用</p>
+      <div v-if="controller" class="managed-controls">
+        <el-button size="small" @click="send({ type: 'key', keyCode: 4 })">返回</el-button>
+        <el-button size="small" @click="send({ type: 'key', keyCode: 3 })">主页</el-button>
+        <el-button size="small" @click="send({ type: 'key', keyCode: 187 })">最近任务</el-button>
+        <el-button size="small" :disabled="busy" @click="endSession">结束会话</el-button>
+        <el-button :loading="busy" size="small" @click="copyAdbCommand">复制 ADB 命令</el-button>
+        <el-button size="small" @click="router.push({ path: '/Setting/RemoteSessions', query: { registerAdb: '1' } })">登记 ADB 客户端</el-button>
+        <el-input v-if="command" :model-value="command" readonly size="small" />
+      </div>
+    </template>
   </section>
 </template>
 
