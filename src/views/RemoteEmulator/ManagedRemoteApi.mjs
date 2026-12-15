@@ -16,6 +16,10 @@ export async function sessionChange(action, data) {
   return unwrap(await http.post(action ? `${resource}/${action}` : resource, data));
 }
 
+export async function listAdbRegistrations() {
+  return unwrap(await http.get(`${resource}/adb-registrations`));
+}
+
 export function adbCommand(endpoint) {
   const address = remoteAdbAddress(endpoint, endpoint.port);
   return address ? `adb connect ${address}` : '';

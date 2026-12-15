@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import JMuxer from 'jmuxer';
+import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
 import { adbCommand, activeSessions, joinSocket, sessionChange } from './ManagedRemoteApi.mjs';
@@ -13,10 +14,8 @@ const online = ref(false);
 const error = ref('');
 const busy = ref(false);
 const command = ref('');
-const publicKey = ref('');
-const editingKey = ref(true);
 const { toClipboard } = useClipboard();
-const keyStorageName = computed(() => `mst.adbPublicKey.${current.value.operator}`);
+const router = useRouter();
 const geometry = ref(null);
 const takeOver = computed(() => current.value.canManage && current.value.id && !controller.value);
 let controlId;
@@ -59,16 +58,8 @@ async function join() {
         if (signal.aborted) return;
         if (message.msg === 'joined' || message.msg === 'roleChanged') {
           controller.value = message.controller;
-          if (message.controller) {
-            try {
-              const savedKey = localStorage.getItem(keyStorageName.value);
-              if (savedKey && !publicKey.value) { publicKey.value = savedKey; editingKey.value = false; }
-            }
-            catch { /* Local storage can be disabled by the browser. */ }
-          } else {
+          if (!message.controller) {
             command.value = '';
-            publicKey.value = '';
-            editingKey.value = true;
             controlId = undefined;
           }
         }
@@ -102,19 +93,11 @@ async function claim() {
 
 async function copyAdbCommand() {
   await run(async () => {
-    if (!command.value || editingKey.value) {
-      command.value = '';
-      const grantId = controlId;
-      const key = publicKey.value.trim();
-      const endpoint = await sessionChange('adb', { sessionId: current.value.id, controlId: grantId, publicKey: key });
-      if (!controller.value || controlId !== grantId) return;
-      command.value = adbCommand(endpoint);
-      if (!command.value) throw new Error('未获取到 ADB 连接地址');
-      try { localStorage.setItem(keyStorageName.value, key); }
-      catch { /* The current session still works when local storage is unavailable. */ }
-      editingKey.value = false;
-    }
-    // Copy the existing command without replacing its active ADB listener.
+    const revision = current.value.revision;
+    const endpoint = await sessionChange('adb-operator', { sessionId: current.value.id, revision });
+    if (!controller.value || current.value.revision !== revision) return;
+    command.value = adbCommand(endpoint);
+    if (!command.value) throw new Error('未获取到 ADB 连接地址');
     try {
       await toClipboard(command.value);
       ElMessage.success('已复制 ADB 命令');
@@ -191,12 +174,8 @@ onBeforeUnmount(() => { clearInterval(refreshTimer); close(); });
       <el-button size="small" @click="send({ type: 'key', keyCode: 3 })">主页</el-button>
       <el-button size="small" @click="send({ type: 'key', keyCode: 187 })">最近任务</el-button>
       <el-button size="small" :disabled="busy" @click="endSession">结束会话</el-button>
-      <el-input v-if="!publicKey || editingKey" v-model="publicKey" size="small"
-        placeholder="首次使用请粘贴本机 adbkey.pub" />
-      <el-button v-if="publicKey && !editingKey" size="small" type="text" :disabled="busy"
-        @click="editingKey = true">更换公钥</el-button>
-      <el-button :disabled="!publicKey.trim()" :loading="busy" size="small"
-        @click="copyAdbCommand">复制 ADB 命令</el-button>
+      <el-button :loading="busy" size="small" @click="copyAdbCommand">复制 ADB 命令</el-button>
+      <el-button size="small" @click="router.push({ path: '/Setting/RemoteSessions', query: { registerAdb: '1' } })">登记 ADB 客户端</el-button>
       <el-input v-if="command" :model-value="command" readonly size="small" />
     </div>
   </section>
