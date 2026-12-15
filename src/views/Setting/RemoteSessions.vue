@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import http from '@/http/axios';
 import { activeSessions, sessionChange } from '../RemoteEmulator/ManagedRemoteApi.mjs';
 
+const router = useRouter();
 const devices = ref([]);
 const records = ref([]);
 const deviceId = ref(null);
@@ -34,7 +36,10 @@ function start() {
   run(async () => {
     const record = await sessionChange('', { deviceId: deviceId.value, durationMinutes: durationMinutes.value });
     deviceId.value = null;
-    return record;
+    await router.push({
+      path: `/AndroidRemote/${record.deviceId}`,
+      state: { newMstSession: { id: record.id, revision: record.revision } },
+    });
   });
 }
 
@@ -74,7 +79,7 @@ onBeforeUnmount(() => clearInterval(timer));
       <el-form-item label="时长（分钟）">
         <el-input-number v-model="durationMinutes" :min="5" :max="1440" :precision="0" />
       </el-form-item>
-      <el-button :disabled="!deviceId" :loading="busy" native-type="submit" type="primary">申请会话</el-button>
+      <el-button :disabled="!deviceId" :loading="busy" native-type="submit" type="primary">开始远控</el-button>
     </el-form>
     <el-table :data="records" empty-text="没有活动的远程会话">
       <el-table-column label="设备" min-width="160">

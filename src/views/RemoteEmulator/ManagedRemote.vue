@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import JMuxer from 'jmuxer';
+import { ElMessage } from 'element-plus';
+import useClipboard from 'vue-clipboard3';
 import { adbCommand, activeSessions, joinSocket, sessionChange } from './ManagedRemoteApi.mjs';
 
 const props = defineProps({ deviceId: { type: Number, required: true }, session: { type: Object, required: true } });
@@ -12,6 +14,9 @@ const error = ref('');
 const busy = ref(false);
 const command = ref('');
 const publicKey = ref('');
+const editingKey = ref(true);
+const { toClipboard } = useClipboard();
+const keyStorageName = computed(() => `mst.adbPublicKey.${current.value.operator}`);
 const geometry = ref(null);
 const takeOver = computed(() => current.value.canManage && current.value.id && !controller.value);
 let controlId;
@@ -54,7 +59,18 @@ async function join() {
         if (signal.aborted) return;
         if (message.msg === 'joined' || message.msg === 'roleChanged') {
           controller.value = message.controller;
-          if (!message.controller) { command.value = ''; controlId = undefined; }
+          if (message.controller) {
+            try {
+              const savedKey = localStorage.getItem(keyStorageName.value);
+              if (savedKey && !publicKey.value) { publicKey.value = savedKey; editingKey.value = false; }
+            }
+            catch { /* Local storage can be disabled by the browser. */ }
+          } else {
+            command.value = '';
+            publicKey.value = '';
+            editingKey.value = true;
+            controlId = undefined;
+          }
         }
         if (message.msg === 'size') geometry.value = [Number(message.width), Number(message.height)];
         if (message.msg === 'screenUnavailable') error.value = '设备画面暂不可用';
@@ -84,12 +100,35 @@ async function claim() {
   });
 }
 
-async function grant() {
+async function copyAdbCommand() {
   await run(async () => {
+    if (!command.value || editingKey.value) {
+      command.value = '';
+      const grantId = controlId;
+      const key = publicKey.value.trim();
+      const endpoint = await sessionChange('adb', { sessionId: current.value.id, controlId: grantId, publicKey: key });
+      if (!controller.value || controlId !== grantId) return;
+      command.value = adbCommand(endpoint);
+      if (!command.value) throw new Error('未获取到 ADB 连接地址');
+      try { localStorage.setItem(keyStorageName.value, key); }
+      catch { /* The current session still works when local storage is unavailable. */ }
+      editingKey.value = false;
+    }
+    // Copy the existing command without replacing its active ADB listener.
+    try {
+      await toClipboard(command.value);
+      ElMessage.success('已复制 ADB 命令');
+    } catch { ElMessage.info('请手动复制 ADB 命令'); }
+  });
+}
+
+async function endSession() {
+  if (!window.confirm('结束会话并断开远控和 ADB？')) return;
+  await run(async () => {
+    await sessionChange('end', { sessionId: current.value.id });
+    close();
     command.value = '';
-    const grantId = controlId;
-    const endpoint = await sessionChange('adb', { sessionId: current.value.id, controlId, publicKey: publicKey.value.trim() });
-    if (controller.value && controlId === grantId) command.value = adbCommand(endpoint);
+    error.value = '会话已结束';
   });
 }
 
@@ -117,7 +156,18 @@ function pointerUp(event) {
   origin = null;
 }
 
-onMounted(() => { if (current.value.canView) join(); refreshTimer = setInterval(refresh, 5000); });
+onMounted(() => {
+  const state = window.history.state;
+  const intent = state?.newMstSession;
+  if (intent) {
+    // Consume once so a reload never requests control again.
+    window.history.replaceState({ ...state, newMstSession: null }, '');
+  }
+  if (intent?.id === current.value.id && intent.revision === current.value.revision
+      && current.value.state === 'ACTIVE' && current.value.canManage) claim();
+  else if (current.value.canView) join();
+  refreshTimer = setInterval(refresh, 5000);
+});
 onBeforeUnmount(() => { clearInterval(refreshTimer); close(); });
 </script>
 
@@ -140,8 +190,13 @@ onBeforeUnmount(() => { clearInterval(refreshTimer); close(); });
       <el-button size="small" @click="send({ type: 'key', keyCode: 4 })">返回</el-button>
       <el-button size="small" @click="send({ type: 'key', keyCode: 3 })">主页</el-button>
       <el-button size="small" @click="send({ type: 'key', keyCode: 187 })">最近任务</el-button>
-      <el-input v-model="publicKey" size="small" placeholder="粘贴本机 adbkey.pub 的内容" />
-      <el-button :disabled="!publicKey.trim()" :loading="busy" size="small" @click="grant">获取 ADB 命令</el-button>
+      <el-button size="small" :disabled="busy" @click="endSession">结束会话</el-button>
+      <el-input v-if="!publicKey || editingKey" v-model="publicKey" size="small"
+        placeholder="首次使用请粘贴本机 adbkey.pub" />
+      <el-button v-if="publicKey && !editingKey" size="small" type="text" :disabled="busy"
+        @click="editingKey = true">更换公钥</el-button>
+      <el-button :disabled="!publicKey.trim()" :loading="busy" size="small"
+        @click="copyAdbCommand">复制 ADB 命令</el-button>
       <el-input v-if="command" :model-value="command" readonly size="small" />
     </div>
   </section>

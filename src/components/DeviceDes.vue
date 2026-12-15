@@ -120,6 +120,7 @@ const jump = (id, platform) => {
   if (platform === 1) {
     routeData = router.resolve({
       path: `/AndroidRemote/${id}`,
+      query: props.device.status === 'ONLINE' ? { startSession: '1' } : undefined,
     });
   } else if (platform === 6) {
     routeData = router.resolve({ path: `/HarmonyRemote/${id}` });
