@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
+import RemoteReservationPanel from './RemoteReservationPanel.vue';
 import { activeSessions, adbCommand, listAdbRegistrations, sessionChange, sessionDevices } from '../RemoteEmulator/ManagedRemoteApi.mjs';
 
 const router = useRouter();
@@ -195,6 +196,7 @@ onBeforeUnmount(() => {
         </template>
       </el-table-column>
     </el-table>
+    <RemoteReservationPanel :duration-minutes="durationMinutes" />
     <el-dialog v-model="adbOpen" title="远程 ADB">
       <el-alert v-if="adbError" :title="adbError" type="error" :closable="false" />
       <el-input v-if="adbAddress" :model-value="adbAddress" readonly />
