@@ -72,21 +72,22 @@ $http.interceptors.response.use(
         localStorage.removeItem('SonicToken');
         break;
       case 1003:
+        if (response.config.managedSessionRead) break;
         ElMessage.error({
           message: $tc('dialog.permissionDenied'),
         });
         break;
       default:
-        if (response.data.message) {
+        if (!response.config.managedSessionRead && response.data.message) {
           ElMessage.error({
             message: response.data.message,
           });
         }
     }
-    return response.data;
+    return response.config.managedSessionRead ? response : response.data;
   },
   (err) => {
-    if (axios.isCancel(err)) return Promise.reject(err);
+    if (axios.isCancel(err) || err.config?.managedSessionRead) return Promise.reject(err);
     if ([502, 503, 504].includes(err.response?.status)) {
       ElMessage.info({
         message: $tc('dialog.ready'),

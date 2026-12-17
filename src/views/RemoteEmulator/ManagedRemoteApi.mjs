@@ -1,4 +1,5 @@
 import http from '@/http/axios';
+import { readManagedSession } from './ManagedSessionRead.mjs';
 import { agentEndpoints, remoteAdbAddress } from './AgentEndpoint.mjs';
 
 const resource = '/controller/remote-sessions';
@@ -8,8 +9,12 @@ function unwrap(response) {
   return response.data;
 }
 
-export async function activeSessions(deviceId) {
-  return unwrap(await http.get(resource, { params: { deviceId } }));
+export function activeSessions(deviceId, signal) {
+  return readManagedSession(http, { url: resource, params: { deviceId } }, signal);
+}
+
+export function sessionDevices(signal) {
+  return readManagedSession(http, { url: '/controller/devices/listAll', params: { platform: 1 } }, signal);
 }
 
 export async function sessionChange(action, data) {
@@ -26,7 +31,9 @@ export function adbCommand(endpoint) {
 }
 
 export async function joinSocket(sessionId, controlId, events, signal) {
-  const getTicket = () => sessionChange('join', { sessionId, controlId });
+  const getTicket = () => readManagedSession(http, {
+    method: 'POST', url: `${resource}/join`, data: { sessionId, controlId },
+  }, signal);
   let ticket = await getTicket();
   if (signal.aborted) throw new Error('连接已取消');
   const origins = agentEndpoints(ticket);

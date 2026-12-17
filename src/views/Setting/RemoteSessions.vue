@@ -3,8 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
-import http from '@/http/axios';
-import { activeSessions, adbCommand, listAdbRegistrations, sessionChange } from '../RemoteEmulator/ManagedRemoteApi.mjs';
+import { activeSessions, adbCommand, listAdbRegistrations, sessionChange, sessionDevices } from '../RemoteEmulator/ManagedRemoteApi.mjs';
 
 const router = useRouter();
 const route = useRoute();
@@ -35,9 +34,14 @@ const deviceName = id => devices.value.find(device => device.id === id)?.name ||
 const showTime = time => time ? new Date(time).toLocaleString() : '—';
 const states = { ACTIVE: '使用中', STARTING: '分配中', TAKING_OVER: '接管处理中', ENDING: '断开中', OCCUPIED: '已占用' };
 let timer;
+const pageRequests = new AbortController();
+const { signal } = pageRequests;
+const showRefreshError = err => { if (!signal.aborted) error.value = err.message; };
 
 async function refresh() {
-  records.value = await activeSessions();
+  if (signal.aborted) return;
+  const result = await activeSessions(undefined, signal);
+  if (!signal.aborted) records.value = result;
 }
 
 async function run(operation) {
@@ -85,7 +89,7 @@ async function openAdb(record) {
     adbOpen.value = true;
   } finally {
     adbBusy.value = false;
-    refresh().catch(err => { error.value = err.message; });
+    refresh().catch(showRefreshError);
   }
 }
 
@@ -138,14 +142,19 @@ onMounted(async () => {
   if (route.query.registerAdb === '1') await openPair(false);
   try {
     await refresh();
-    const response = await http.get('/controller/devices/listAll', { params: { platform: 1 } });
-    if (response.code === 2000) devices.value = response.data;
-    timer = setInterval(() => { if (!busy.value) refresh().catch(err => { error.value = err.message; }); }, 5000);
+    if (signal.aborted) return;
+    const result = await sessionDevices(signal);
+    if (signal.aborted) return;
+    devices.value = result;
+    timer = setInterval(() => { if (!busy.value) refresh().catch(showRefreshError); }, 5000);
   } catch (err) {
-    error.value = err.message;
+    showRefreshError(err);
   }
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+  pageRequests.abort();
+  clearInterval(timer);
+});
 </script>
 
 <template>

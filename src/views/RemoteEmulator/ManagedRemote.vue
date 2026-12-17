@@ -26,6 +26,7 @@ let decoder;
 let origin;
 let refreshTimer;
 let mounted = false;
+const pageRequests = new AbortController();
 
 function close() {
   connection?.abort();
@@ -54,7 +55,7 @@ function reopen() {
 async function refresh() {
   if (ended.value) return;
   try {
-    const records = await activeSessions(props.deviceId);
+    const records = await activeSessions(props.deviceId, pageRequests.signal);
     if (!mounted || ended.value) return;
     const next = records.find(item => item.id === props.session.id);
     if (next) current.value = next;
@@ -184,6 +185,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   mounted = false;
+  pageRequests.abort();
   clearInterval(refreshTimer);
   close();
 });

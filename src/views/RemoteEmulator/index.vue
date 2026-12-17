@@ -30,16 +30,20 @@ const route = useRoute();
 const managedSession = ref(null);
 const checkingSession = ref(true);
 watch(() => route.params.deviceId, async (id, _old, onInvalidate) => {
-  let valid = true;
-  onInvalidate(() => { valid = false; });
+  const deviceId = Number(id);
+  if (!Number.isSafeInteger(deviceId) || deviceId <= 0) return;
+  const request = new AbortController();
+  onInvalidate(() => request.abort());
   checkingSession.value = true;
   managedSession.value = null;
   try {
-    const sessions = await activeSessions(Number(id));
-    if (valid) managedSession.value = sessions[0];
+    const sessions = await activeSessions(deviceId, request.signal);
+    if (!request.signal.aborted) managedSession.value = sessions[0];
   } catch {
     // Older centers fall back to the existing remote view.
-  } finally { if (valid) checkingSession.value = false; }
+  } finally {
+    if (!request.signal.aborted) checkingSession.value = false;
+  }
 }, { immediate: true });
 
 let mouseMoveTime = 0;

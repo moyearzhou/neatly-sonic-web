@@ -24,8 +24,6 @@ jobs:
       - name: 'Get Previous tag'
         id: previoustag
         uses: "WyriHaximus/github-action-get-previous-tag@v1"
-      - name: replace version
-        run: sed -i "s/SONIC_VERSION/${{ steps.previoustag.outputs.tag }}/g" index.html
       - name: Use Node.js 16.x
         uses: actions/setup-node@v2
         with:
@@ -33,6 +31,8 @@ jobs:
           cache: 'npm'
       - run: npm cache clear --force && npm install
       - run: npm run build
+        env:
+          SONIC_BUILD_VERSION: ${{ steps.previoustag.outputs.tag }}
       - name: login docker hub
         run: echo "${{ secrets.ACCESS_TOKEN }}" | docker login -u zhouyixun --password-stdin
       - name: build docker image
