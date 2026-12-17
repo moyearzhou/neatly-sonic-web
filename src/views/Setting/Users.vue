@@ -1,14 +1,25 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { useStore } from 'vuex';
 import { useRoute } from 'vue-router';
 import axios from '@/http/axios';
 import { ElMessage } from 'element-plus';
 import Pageable from '@/components/Pageable.vue';
+import DeviceAssignments from './DeviceAssignments.vue';
 import { useI18n } from 'vue-i18n';
 
 const { t: $t } = useI18n();
 
 const route = useRoute();
+const store = useStore();
+const assignmentUser = ref(null);
+const assignmentVisible = ref(false);
+const canAssign = computed(() => ['ADMIN', 'SUPER_ADMIN'].includes(store.state.userInfo?.roleName?.toUpperCase())
+  || Boolean(store.state.userInfo?.canAssignDevices));
+function openAssignments(row) {
+  assignmentUser.value = row;
+  assignmentVisible.value = true;
+}
 
 const pageData = ref({});
 const pageSize = ref(15);
@@ -92,6 +103,9 @@ onMounted(() => {
 </script>
 
 <template>
+  <el-dialog v-model="assignmentVisible" :title="`设备分配 · ${assignmentUser?.userName || ''}`" width="640px" destroy-on-close>
+    <DeviceAssignments v-if="assignmentUser" :key="assignmentUser.id" :user="assignmentUser" />
+  </el-dialog>
   <el-dialog
     v-model="dialogVisible"
     :title="$t('usersTS.dialogVisible.editUser')"
@@ -160,6 +174,7 @@ onMounted(() => {
         <el-button type="primary" size="mini" @click="open(scope.row)"
           >{{ $t('usersTS.pageData.roleConfiguration') }}
         </el-button>
+        <el-button v-if="canAssign" size="mini" @click="openAssignments(scope.row)">设备分配</el-button>
       </template>
     </el-table-column>
   </el-table>
