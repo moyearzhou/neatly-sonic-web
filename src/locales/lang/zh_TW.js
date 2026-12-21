@@ -240,6 +240,8 @@ const devices = {
   deviceType: '設備類型',
   types: { PHONE: '手機', TABLET: '平板', UNKNOWN: '未知類型' },
   noMatchingDevices: '沒有符合條件的設備',
+  deviceListLoadFailed: '裝置清單載入失敗，可重試的分類',
+  retryDeviceList: '重試',
   cover: { title: '螢幕封面', capture: '截圖設為封面', saved: '螢幕封面已更新', hint: '先喚醒螢幕再截圖；密碼鎖需手動解鎖。離線時顯示為黑白。', updated: '截圖時間：' },
   useRightNow: '馬上使用',
   moreDetail: '更多資訊',

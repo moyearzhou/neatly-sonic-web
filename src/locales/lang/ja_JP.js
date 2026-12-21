@@ -240,6 +240,8 @@ const devices = {
   deviceType: 'デバイス種類',
   types: { PHONE: 'スマートフォン', TABLET: 'タブレット', UNKNOWN: '不明' },
   noMatchingDevices: '条件に一致するデバイスはありません',
+  deviceListLoadFailed: '読み込めなかったデバイスの種類：',
+  retryDeviceList: '再試行',
   cover: { title: '画面カバー', capture: '画面をカバーに設定', saved: '画面カバーを更新しました', hint: '画面を点灯してから撮影します。パスコードは手動で解除してください。オフラインでは白黒表示になります。', updated: '撮影日時：' },
   useRightNow: 'すぐ使う',
   moreDetail: '詳細',

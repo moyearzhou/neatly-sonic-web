@@ -64,10 +64,13 @@ const checkAllStatus = ref(false);
 const isAllStatus = ref(false);
 const deviceTypes = ['PHONE', 'TABLET', 'UNKNOWN'];
 const selectedDeviceType = ref('');
-const deviceGroups = ref(deviceTypes.map((type) => ({ type, content: [], total: 0, page: 1 })));
+const emptyDeviceGroup = (type) => ({ type, content: [], total: 0, page: 1 });
+const deviceGroups = ref(deviceTypes.map(emptyDeviceGroup));
 const visibleDeviceGroups = computed(() => deviceGroups.value.filter((group) =>
   (!selectedDeviceType.value || selectedDeviceType.value === group.type) && group.total > 0));
-let deviceRequestRevision = 0;
+const deviceListPending = ref(true);
+const failedDeviceTypes = ref([]);
+let deviceListRequest;
 const pageSize = ref(12);
 const checkMan = ref([]);
 const name = ref('');
@@ -346,13 +349,20 @@ const handleInput = () => {
   findAll();
 };
 const findAll = async (pageNum, pSize, groupType) => {
-  const revision = ++deviceRequestRevision;
+  deviceListRequest?.cancel();
+  const request = axios.CancelToken.source();
+  deviceListRequest = request;
   const resetPages = !pageNum && !groupType;
+  if (resetPages) {
+    deviceGroups.value = deviceTypes.map(emptyDeviceGroup);
+    failedDeviceTypes.value = [];
+  }
   const requestedGroups = deviceGroups.value.filter((group) =>
     !selectedDeviceType.value || group.type === selectedDeviceType.value);
+  deviceListPending.value = true;
   try {
     // Each category has a server-side count and page, so pagination cannot hide another category.
-    const results = await loadDeviceGroups(requestedGroups, {
+    const { loaded, failedTypes } = await loadDeviceGroups(requestedGroups, {
         androidVersion:
           androidSystem.value.length === 0 ? undefined : androidSystem.value,
         iOSVersion: iOSSystem.value.length === 0 ? undefined : iOSSystem.value,
@@ -383,25 +393,30 @@ const findAll = async (pageNum, pSize, groupType) => {
             : status.value,
         deviceInfo: name.value.length > 0 ? name.value : undefined,
     }, { page: pageNum, pageSize: pSize || pageSize.value, groupType, resetPages },
-    (params) => axios.get('/controller/devices/list', { params }));
-    // An older search response must not replace a newer filter selection.
-    if (revision === deviceRequestRevision) {
-      deviceGroups.value = deviceGroups.value.map((group) => results.find((result) => result.type === group.type) || group);
+    (params) => axios.get('/controller/devices/list', {
+      params, timeout: 10000, cancelToken: request.token, deviceGroupRequest: true,
+    }));
+    if (deviceListRequest !== request) return;
+    failedDeviceTypes.value = failedTypes;
+    deviceGroups.value = deviceGroups.value.map((group) =>
+      loaded.find((item) => item.type === group.type) ?? group);
+  } finally {
+    if (deviceListRequest === request) {
+      deviceListRequest = undefined;
+      deviceListPending.value = false;
     }
-  } catch {
-    if (revision === deviceRequestRevision) clearInterval(timer.value);
   }
 };
-const handleFindAll = () => findAll(undefined, undefined, 'refresh');
+const handleFindAll = () => {
+  if (!deviceListRequest) return findAll(undefined, undefined, 'refresh');
+};
 const getAllAgents = () => {
   axios
     .get('/controller/agents/list')
     .then((resp) => {
       agentList.value = resp.data;
     })
-    .catch(() => {
-      clearInterval(timer.value);
-    });
+    .catch(() => {});
 };
 const getImg = (name) => {
   let result;
@@ -427,9 +442,7 @@ const getFilterOption = () => {
         sizes.value = resp.data.size;
       }
     })
-    .catch(() => {
-      clearInterval(timer.value);
-    });
+    .catch(() => {});
 };
 const findTemper = () => {
   axios
@@ -441,9 +454,7 @@ const findTemper = () => {
         }
       }
     })
-    .catch(() => {
-      clearInterval(timer.value);
-    });
+    .catch(() => {});
 };
 const robotData = ref([]);
 const getAlertRobots = () => {
@@ -506,6 +517,8 @@ onMounted(() => {
   }
 });
 onUnmounted(() => {
+  deviceListRequest?.cancel();
+  deviceListRequest = undefined;
   clearInterval(laterTimer.value);
   clearInterval(timer.value);
 });
@@ -786,6 +799,13 @@ onUnmounted(() => {
           <el-button type="primary" size="small" @click="remotePickerOpen = true">同屏远控</el-button>
         </div>
         <MultiRemotePicker v-if="remotePickerOpen" @cancel="remotePickerOpen = false" @join="openMultiRemote" />
+        <el-alert v-if="failedDeviceTypes.length" type="warning" :closable="false">
+          {{ $t('devices.deviceListLoadFailed') }}
+          {{ failedDeviceTypes.map((type) => $t('devices.types.' + type)).join(' / ') }}
+          <el-button type="text" :disabled="deviceListPending" @click="handleFindAll">
+            {{ $t('devices.retryDeviceList') }}
+          </el-button>
+        </el-alert>
         <section v-for="group in visibleDeviceGroups" :key="group.type" class="device-group">
           <div class="device-group-title">
             {{ $t('devices.types.' + group.type) }}
@@ -818,7 +838,7 @@ onUnmounted(() => {
           @change="(page, size) => findAll(page, size, group.type)"
         ></pageable>
         </section>
-        <el-empty v-if="visibleDeviceGroups.length === 0" :description="$t('devices.noMatchingDevices')" />
+        <el-empty v-if="!deviceListPending && !failedDeviceTypes.length && visibleDeviceGroups.length === 0" :description="$t('devices.noMatchingDevices')" />
       </el-card>
     </el-tab-pane>
     <el-tab-pane name="agent" :label="$t('devices.agentCenter')">

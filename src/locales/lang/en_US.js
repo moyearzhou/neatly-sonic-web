@@ -298,6 +298,8 @@ const devices = {
   deviceType: 'Device type',
   types: { PHONE: 'Phones', TABLET: 'Tablets', UNKNOWN: 'Unknown type' },
   noMatchingDevices: 'No matching devices',
+  deviceListLoadFailed: 'Could not load these device categories:',
+  retryDeviceList: 'Retry',
   cover: { title: 'Screen cover', capture: 'Capture as cover', saved: 'Screen cover updated', hint: 'Wake the screen, then capture. Passcode locks require manual unlock. Offline covers appear in grayscale.', updated: 'Captured:' },
   useRightNow: 'Use Now',
   moreDetail: 'More',

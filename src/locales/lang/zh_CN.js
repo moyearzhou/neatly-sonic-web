@@ -295,6 +295,8 @@ const devices = {
   deviceType: '设备类型',
   types: { PHONE: '手机', TABLET: '平板', UNKNOWN: '未知类型' },
   noMatchingDevices: '没有符合条件的设备',
+  deviceListLoadFailed: '设备列表加载失败，可重试的分类',
+  retryDeviceList: '重试',
   cover: { title: '屏幕封面', capture: '截图设为封面', saved: '屏幕封面已更新', hint: '先唤醒屏幕，再保存当前画面；密码锁需手动解锁。离线时显示为黑白。', updated: '截图时间：' },
   useRightNow: '马上使用',
   moreDetail: '更多信息',
