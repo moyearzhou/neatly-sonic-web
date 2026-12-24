@@ -1,3 +1,11 @@
+export function hasPicture(bytes) {
+  return bytes.some((byte, i, data) => {
+    if (byte !== 1 || i < 2 || data[i - 1] || data[i - 2]) return false;
+    const type = data[i + 1] & 31;
+    return type === 1 || type === 5;
+  });
+}
+
 // Render decoded pictures directly: MSE playback buffers and seeks are unsuitable
 // for sparse interactive frames, especially at tablet resolution.
 export class CanvasVideo {
@@ -15,13 +23,8 @@ export class CanvasVideo {
     }, error);
   }
   feed(packet) {
-    const picture = packet.bytes.some((byte, i, data) => {
-      if (byte !== 1 || i < 2 || data[i - 1] || data[i - 2]) return false;
-      const type = data[i + 1] & 31;
-      return type === 1 || type === 5;
-    });
     this.decoder.push(packet.bytes, { timestamp: Number.isFinite(packet.captureTime) ? Math.round(packet.captureTime * 1000) : 0,
-      config: !picture });
+      config: !hasPicture(packet.bytes) });
   }
   draw() {
     this.callback = undefined;
