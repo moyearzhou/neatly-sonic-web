@@ -187,7 +187,7 @@ const findAgentById = (id) => {
         <RenderStatus
           :status="device.status"
           :user="device.user"
-          :ud-id="device.udId"
+          :device-id="device.id"
           @released="emit('flush')"
         ></RenderStatus>
       </div>
