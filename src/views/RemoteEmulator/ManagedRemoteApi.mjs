@@ -30,47 +30,61 @@ export function adbCommand(endpoint) {
   return address ? `adb connect ${address}` : '';
 }
 
-export async function joinSocket(sessionId, controlId, events, signal) {
+export async function joinSocket(sessionId, controlId, events, signal, trace) {
   const getTicket = () => readManagedSession(http, {
     method: 'POST', url: `${resource}/join`, data: { sessionId, controlId },
   }, signal);
+  trace.log('ticket_start');
   let ticket = await getTicket();
+  trace.log('ticket_received');
   if (signal.aborted) throw new Error('连接已取消');
   const origins = agentEndpoints(ticket);
   if (!origins.length) throw new Error('当前页面需要可用的 Agent WSS 地址');
   for (let i = 0; i < origins.length; i++) {
     if (i > 0) ticket = await getTicket();
     try {
-      return await attach(`${origins[i]}/websockets/managed-android/${encodeURIComponent(ticket.udid)}`,
-        ticket.ticket, events, signal);
+      trace.log('socket_start');
+      return await attach(`${origins[i]}/websockets/managed-android/${encodeURIComponent(ticket.udid)}?${trace.query}`,
+        ticket.ticket, events, signal, trace);
     } catch (error) {
       if (signal.aborted || i === origins.length - 1) throw error;
     }
   }
 }
 
-function attach(url, ticket, events, signal) {
+function attach(url, ticket, events, signal, trace) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new Error('连接已取消')); return; }
     const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     let joined = false;
-    const abort = () => socket.close();
+    let firstBinary = true;
+    const abort = () => { trace.log('local_cancel'); socket.close(); };
     signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(abort, 4500);
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'join', ticket }));
+    const timer = setTimeout(() => { trace.log(`join_timeout readyState=${socket.readyState}`); socket.close(); }, 4500);
+    socket.onopen = () => {
+      trace.log('socket_open');
+      socket.send(JSON.stringify({ type: 'join', ticket }));
+    };
     socket.onmessage = ({ data }) => {
-      if (typeof data !== 'string') { if (joined) events.frame(data); return; }
+      if (typeof data !== 'string') {
+        if (joined && firstBinary) { firstBinary = false; trace.log('first_binary_received'); }
+        if (joined) events.frame(data);
+        return;
+      }
       const message = JSON.parse(data);
+      if (message.msg === 'screenUnavailable') trace.log('screenUnavailable');
       if (message.msg === 'joined') {
+        trace.log('joined');
         joined = true;
         clearTimeout(timer);
         resolve(socket);
       }
       if (joined) events.message(message);
     };
-    socket.onerror = abort;
-    socket.onclose = () => {
+    socket.onerror = () => { trace.log('socket_error'); socket.close(); };
+    socket.onclose = event => {
+      trace.log(`closed code=${event.code} joined=${joined}`);
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       if (joined) events.closed();

@@ -85,7 +85,7 @@ import AudioProcessor from '@/lib/audio-processor';
 import wifiLogo from '@/assets/img/wifi.png';
 import RenderDeviceName from '../../components/RenderDeviceName.vue';
 import Scrcpy from './Scrcpy';
-import { remoteAdbAddress, resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
+import { createRemoteTrace, remoteAdbAddress, resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import PocoPane from '../../components/PocoPane.vue';
 import AndroidPerf from '../../components/AndroidPerf.vue';
 import RemotePageHeader from '../../components/RemotePageHeader.vue';
@@ -558,22 +558,29 @@ const openSocket = async () => {
   driverLoading.value = true;
   connectionAbort = new AbortController();
   const generation = connectionGeneration;
+  const trace = createRemoteTrace('android');
   try {
-    endpoint = await resolveAgentEndpoint(agent.value, { signal: connectionAbort.signal });
+    endpoint = await resolveAgentEndpoint(agent.value, { trace, signal: connectionAbort.signal });
     if (generation !== connectionGeneration) return;
     const { secretKey: key } = agent.value;
     const udId = device.value.udId;
     const token = localStorage.getItem('SonicToken');
     let imageReady = false;
+    let presented = false;
     const updateReady = () => {
       controlReady.value = [websocket, screenWebsocket, terminalWebsocket].every(socket => socket?.readyState === WebSocket.OPEN);
       if (imageReady && controlReady.value) clearTimeout(connectionTimer);
     };
-    const failed = () => {
-      if (generation === connectionGeneration) failConnection('Agent 连接已断开，请检查网络后重连');
+    const failed = event => {
+      if (generation !== connectionGeneration) return;
+      const channel = event?.target === websocket ? 'control' : event?.target === terminalWebsocket ? 'terminal' : 'screen';
+      trace.log(`channel_failed source=${channel} code=${event?.code ?? '-'} imageReady=${imageReady}`);
+      failConnection('Agent 连接已断开，请检查网络后重连');
     };
+    trace.log('audit_start');
     const auditTicket = await auditSession.connect(device.value.id);
     if (generation !== connectionGeneration) return;
+    trace.log('sockets_start');
     const auditQuery = `?auditTicket=${encodeURIComponent(auditTicket)}`;
     websocket = new WebSocket(`${endpoint}/websockets/android/${key}/${udId}/${token}${auditQuery}`);
     websocket.onopen = updateReady;
@@ -581,13 +588,23 @@ const openSocket = async () => {
     websocket.onclose = failed;
     websocket.onerror = failed;
     __Scrcpy = new Scrcpy({
-      socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}?videoTiming=1`,
+      socketURL: `${endpoint}/websockets/android/screen/${key}/${udId}/${token}?videoTiming=1&${trace.query}`,
       node: 'scrcpy-video',
       canvasNode: 'scrcpy-canvas',
       onCanvas: enabled => { codecCanvas.value = enabled; },
       onmessage: screenWebsocketOnmessage,
-      onpresented: (capture, at) => { auditFrameAt = Date.now(); presentLatency(capture, at); },
-      onframe: () => { auditFrameAt = Date.now(); imageReady = true; loading.value = false; updateReady(); },
+      onpresented: (capture, at) => {
+        if (!presented) { presented = true; trace.log('first_render'); }
+        auditFrameAt = Date.now();
+        presentLatency(capture, at);
+      },
+      onframe: () => {
+        if (!imageReady) trace.log('first_binary_received');
+        auditFrameAt = Date.now();
+        imageReady = true;
+        loading.value = false;
+        updateReady();
+      },
       onclose: failed,
       excuteMode: screenMode.value,
     });
@@ -600,10 +617,14 @@ const openSocket = async () => {
     terminalWebsocket.onclose = failed;
     terminalWebsocket.onerror = failed;
     connectionTimer = setTimeout(() => {
-      if (generation === connectionGeneration) failConnection('等待设备图像超时，请检查 Agent 和设备后重连');
+      if (generation !== connectionGeneration) return;
+      trace.log(`image_timeout imageReady=${imageReady} controlReady=${controlReady.value}`);
+      failConnection('等待设备图像超时，请检查 Agent 和设备后重连');
     }, 30000);
   } catch (error) {
-    if (generation === connectionGeneration) failConnection(error.message);
+    if (generation !== connectionGeneration) return;
+    trace.log('connect_failed');
+    failConnection(error.message);
   }
 };
 const reconnect = () => {

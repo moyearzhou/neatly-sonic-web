@@ -36,33 +36,49 @@ export function remoteAdbAddress(agent, port) {
   }
 }
 
-export function probeAgent(base, key, { signal, timeout = 1500, WebSocketClass = globalThis.WebSocket } = {}) {
+// Temporary per-attempt correlation only; never log endpoints, tickets, keys or message bodies.
+export function createRemoteTrace(channel) {
+  const start = performance.now();
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+  const log = (event) => {
+    console.info(`MST_REMOTE trace=${id} channel=${channel} elapsedMs=${Math.round(performance.now() - start)} event=${event}`);
+  };
+  log('start');
+  return { query: `mstTrace=${id}`, log };
+}
+
+export function probeAgent(base, key, { signal, trace, timeout = 1500, WebSocketClass = globalThis.WebSocket } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('连接已取消')); return; }
     let socket;
     let timer;
     let settled = false;
-    const finish = (error) => {
+    const finish = (event, error) => {
       if (settled) return;
       settled = true;
+      trace?.log(event);
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       if (socket && socket.readyState < 2) socket.close();
       error ? reject(error) : resolve(base);
     };
-    const abort = () => finish(new Error('连接已取消'));
+    const abort = () => finish('probe_cancelled', new Error('连接已取消'));
     try {
-      socket = new WebSocketClass(`${base}/websockets/agent/connection`);
+      trace?.log(`probe_start timeoutMs=${timeout}`);
+      socket = new WebSocketClass(`${base}/websockets/agent/connection${trace ? '?' + trace.query : ''}`);
       signal?.addEventListener('abort', abort, { once: true });
-      timer = setTimeout(() => finish(new Error('Agent 连接超时')), timeout);
-      socket.addEventListener('open', () => sendIfOpen(socket, JSON.stringify({ key })));
-      socket.addEventListener('message', (event) => {
-        try { if (JSON.parse(event.data).msg === 'agentReady') finish(); }
-        catch { finish(new Error('Agent 响应无效')); }
+      timer = setTimeout(() => finish(`probe_timeout readyState=${socket.readyState}`, new Error('Agent 连接超时')), timeout);
+      socket.addEventListener('open', () => {
+        const sent = sendIfOpen(socket, JSON.stringify({ key }));
+        trace?.log(`probe_open authSent=${sent}`);
       });
-      socket.addEventListener('error', () => finish(new Error('Agent 连接失败')));
-      socket.addEventListener('close', () => finish(new Error('Agent 未通过连接验证')));
-    } catch (error) { finish(error); }
+      socket.addEventListener('message', (event) => {
+        try { if (JSON.parse(event.data).msg === 'agentReady') finish('agentReady_received'); }
+        catch { finish('probe_invalid_response', new Error('Agent 响应无效')); }
+      });
+      socket.addEventListener('error', () => finish('probe_error', new Error('Agent 连接失败')));
+      socket.addEventListener('close', event => finish(`probe_closed code=${event.code}`, new Error('Agent 未通过连接验证')));
+    } catch (error) { finish('probe_start_failed', error); }
   });
 }
 

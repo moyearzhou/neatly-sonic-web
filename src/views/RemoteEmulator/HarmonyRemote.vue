@@ -21,7 +21,7 @@ import H264Decoder from './H264Decoder';
 import JMuxer from 'jmuxer';
 import { createHarmonyInput } from './HarmonyInput.mjs';
 import { HarmonyMse } from './HarmonyMse.mjs';
-import { resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
+import { createRemoteTrace, resolveAgentEndpoint, sendIfOpen } from './AgentEndpoint.mjs';
 import RenderDeviceName from '@/components/RenderDeviceName.vue';
 import { Cellphone, InfoFilled, Refresh, Camera, CopyDocument, House, Back, SwitchButton, Close, FullScreen, Plus, Minus, Setting } from '@element-plus/icons';
 const { t } = useI18n();
@@ -341,6 +341,7 @@ async function connect() {
   connecting = true;
   disconnect();
   const revision = connectionRevision;
+  const trace = createRemoteTrace('harmony');
   status('connecting');
   if (typeof VideoDecoder === 'undefined' && typeof MediaSource === 'undefined') {
     status('unsupported');
@@ -368,11 +369,12 @@ async function connect() {
     const agent = result.data;
     agentInfo.value = agent;
     endpointAbort = new AbortController();
-    const endpoint = await resolveAgentEndpoint(agent, { signal: endpointAbort.signal });
+    const endpoint = await resolveAgentEndpoint(agent, { trace, signal: endpointAbort.signal });
     if (disposed || revision !== connectionRevision) return;
-    const failed = () => { status('decodeFailed'); disconnect(); };
+    const failed = () => { trace.log('decode_failed'); status('decodeFailed'); disconnect(); };
     decoder = typeof VideoDecoder === 'undefined'
       ? new HarmonyMse(mseVideo.value, canvas.value, JMuxer, (width, height) => {
+        if (!hasFrame.value) trace.log('first_render');
         screenRatio.value = width / height; frames++; hasFrame.value = true; lastFrameAt = Date.now();
       }, failed, presentLatency)
       : new H264Decoder(
@@ -388,6 +390,7 @@ async function connect() {
           c.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
           presentLatency(frame.timestamp / 1000);
           frames++;
+          if (!hasFrame.value) trace.log('first_render');
           hasFrame.value = true;
           lastFrameAt = Date.now();
           // Rotation changes the input coordinate space. Reconnect to query it before accepting more input.
@@ -399,23 +402,25 @@ async function connect() {
           frame.close();
         }
       },
-      () => {
-        status('decodeFailed');
-        disconnect();
-      },
+      failed,
     );
+    trace.log('audit_start');
     const auditTicket = await auditSession.connect(device.value.id);
     if (disposed || revision !== connectionRevision) return;
-    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}?auditTicket=${encodeURIComponent(auditTicket)}`);
+    trace.log('socket_start');
+    socket = new WebSocket(`${endpoint}/websockets/harmony/${encodeURIComponent(device.value.udId)}?auditTicket=${encodeURIComponent(auditTicket)}&${trace.query}`);
     socket.binaryType = 'arraybuffer';
-    socket.onopen = () =>
-      sendIfOpen(socket,
+    socket.onopen = () => {
+      const sent = sendIfOpen(socket,
         JSON.stringify({
           type: 'auth',
           key: agent.secretKey,
           token: localStorage.getItem('SonicToken'),
         })
       );
+      trace.log(`socket_open authSent=${sent}`);
+    };
+    let firstFrame = true;
     socket.onmessage = (event) => {
       if (typeof event.data === 'string') {
         const value = JSON.parse(event.data);
@@ -423,6 +428,7 @@ async function connect() {
         if (value.type === 'toolOutput' || value.type === 'toolExit') toolListeners.forEach((listener) => listener(value));
         if (value.type === 'display') display = value;
         if (value.type === 'ready') {
+          trace.log('ready_received');
           clearTimeout(connectTimer);
           ready.value = true;
           frameRate.value = appliedFrameRate = 60;
@@ -430,6 +436,7 @@ async function connect() {
           status('connected');
         }
         if (value.type === 'error') {
+          trace.log('agent_error');
           status('failed');
           disconnect();
         }
@@ -448,6 +455,10 @@ async function connect() {
       if (event.data.byteLength < 10) return;
       const bytes = new Uint8Array(event.data),
         view = new DataView(event.data);
+      if (firstFrame && !bytes[0]) {
+        firstFrame = false;
+        trace.log('first_video_received');
+      }
       decoder?.push(bytes.subarray(10), {
         config: !!bytes[0],
         keyFrame: !!bytes[1],
@@ -455,19 +466,23 @@ async function connect() {
       });
     };
     socket.onerror = () => {
+      trace.log('socket_error');
       status('failed');
       disconnect();
     };
-    socket.onclose = () => {
+    socket.onclose = event => {
+      trace.log(`closed code=${event.code}`);
       status('disconnected');
       disconnect();
     };
     connectTimer = setTimeout(() => {
+      trace.log('ready_timeout');
       status('failed');
       disconnect();
     }, 40000);
   } catch (error) {
     if (revision === connectionRevision) {
+      trace.log('connect_failed');
       message.value = error.message || t('harmonyRemote.failed');
       disconnect();
     }

@@ -4,6 +4,7 @@ import JMuxer from 'jmuxer';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import useClipboard from 'vue-clipboard3';
+import { createRemoteTrace } from './AgentEndpoint.mjs';
 import { adbCommand, activeSessions, joinSocket, sessionChange } from './ManagedRemoteApi.mjs';
 
 const props = defineProps({ deviceId: { type: Number, required: true }, session: { type: Object, required: true } });
@@ -71,6 +72,8 @@ async function join() {
   error.value = '';
   connection = new AbortController();
   const { signal } = connection;
+  const trace = createRemoteTrace('managed_android');
+  video.value?.addEventListener('loadeddata', () => trace.log('first_video_loaded'), { once: true, signal });
   decoder = new JMuxer({ node: video.value, mode: 'video', flushingTime: 0, fps: 60 });
   try {
     const joined = await joinSocket(current.value.id, controlId, {
@@ -91,10 +94,11 @@ async function join() {
       closed: () => {
         if (!signal.aborted) { online.value = false; controller.value = false; command.value = ''; }
       },
-    }, signal);
+    }, signal, trace);
     if (!signal.aborted) { socket = joined; online.value = true; }
   } catch (err) {
     if (signal.aborted) return;
+    trace.log('join_failed');
     error.value = err.message;
     // Joining can discover and release an old lease on the server.
     await refresh();

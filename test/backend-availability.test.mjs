@@ -17,7 +17,7 @@ function interceptor() {
     },
   };
   new Function('axios', 'qs', 'ElMessage', '$tc', 'process', source)(
-    { create: () => client }, {},
+    { create: () => client, isCancel: error => !!error?.__CANCEL__ }, {},
     { info: value => messages.push(value.message), error: value => messages.push(value.message) },
     key => key, { env: { NODE_ENV: 'production' } }
   );

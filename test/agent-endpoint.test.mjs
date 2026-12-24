@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentEndpoints, normalizeAgentUrl, remoteAdbAddress, resolveAgentEndpoint, probeAgent, sendIfOpen } from '../src/views/RemoteEmulator/AgentEndpoint.mjs';
+import { createRemoteTrace, agentEndpoints, normalizeAgentUrl, remoteAdbAddress, resolveAgentEndpoint, probeAgent, sendIfOpen } from '../src/views/RemoteEmulator/AgentEndpoint.mjs';
 const agent = { host: '192.168.1.2', port: 7777, secretKey: 'test', remoteUrl: 'http://mini.example.ts.net:7777' };
 
 test('LAN first, configured MagicDNS fallback; no page-host substitution', () => {
@@ -94,4 +94,31 @@ test('CONNECTING/CLOSED/null commands are dropped, never queued or replayed', ()
   assert.deepEqual(socket.sent, ['touch-now']);
   socket.close(); assert.equal(sendIfOpen(socket, 'touch-after-close'), false);
   assert.equal(sendIfOpen(null, 'touch'), false);
+});
+
+test('probe trace correlates ready and timeout stages without endpoint or auth data', async t => {
+  const logs = [];
+  t.mock.method(console, 'info', line => logs.push(line));
+  const trace = createRemoteTrace('harmony');
+  const options = { trace, WebSocketClass: FakeSocket, timeout: 15 };
+  const probe = () => probeAgent('wss://private.test', 'private-key', options);
+  const ok = probe();
+  const socket = FakeSocket.instances.at(-1);
+  assert.match(trace.query, /^mstTrace=[a-f0-9]{16}$/);
+  assert.equal(socket.url, `wss://private.test/websockets/agent/connection?${trace.query}`);
+  socket.readyState = 1;
+  socket.emit('open');
+  socket.emit('message', '{"msg":"agentReady"}');
+  await ok;
+  await assert.rejects(probe(), /超时/);
+  const noReply = probe();
+  const waiting = FakeSocket.instances.at(-1);
+  waiting.readyState = 1;
+  waiting.emit('open');
+  await assert.rejects(noReply, /超时/);
+  assert.ok(logs.every(line => line.includes(`trace=${trace.query.slice(9)}`) && !line.includes('private')));
+  assert.deepEqual(logs.map(line => line.split('event=')[1].split(' timeoutMs')[0]), [
+    'start', 'probe_start', 'probe_open authSent=true', 'agentReady_received',
+    'probe_start', 'probe_timeout readyState=0', 'probe_start', 'probe_open authSent=true', 'probe_timeout readyState=1',
+  ]);
 });
