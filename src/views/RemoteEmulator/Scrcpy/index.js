@@ -19,6 +19,7 @@ import JMuxer from 'jmuxer';
 import { videoPacket } from '../RemoteLatency.mjs';
 import { LiveVideo, catchUpLiveVideo } from './LiveVideo.mjs';
 import H264Decoder from '../H264Decoder';
+import { VideoStats } from './VideoStats.mjs';
 import { CanvasVideo } from './CanvasVideo.mjs';
 import { sendIfOpen } from '../AgentEndpoint.mjs';
 
@@ -42,6 +43,9 @@ class Scrcpy {
     if (cmd.msg == 'size') {
       console.log(`init size: ${cmd.width},${cmd.height}`);
       this.isInit = true;
+      this.stats?.destroy();
+      this.stats = cmd.videoStats === 1 && this.excuteMode === 'Scrcpy'
+        ? new VideoStats(this.websocket, !!(this.canvasVideo || this.video?.requestVideoFrameCallback)) : null;
     }
   }
 
@@ -51,11 +55,15 @@ class Scrcpy {
       const {
         node, // video dom节点
       } = props;
+      const onPresented = (capture, at) => {
+        const latency = props.onpresented?.(capture, at);
+        this.stats?.presented(latency);
+      };
       this.video = document.getElementById(node || 'player');
       const canvas = props.canvasNode && document.getElementById(props.canvasNode);
       if (canvas && typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function') {
         this.canvasVideo = new CanvasVideo({ canvas, Decoder: H264Decoder,
-          presented: (capture, at) => props.onpresented?.(capture, at), error: e => props.onclose?.(e) });
+          presented: onPresented, error: e => props.onclose?.(e) });
         props.onCanvas?.(true);
         return;
       }
@@ -75,7 +83,7 @@ class Scrcpy {
         // readFpsFromTrack: true,
         debug: false,
       });
-      this.liveVideo = new LiveVideo(this.jmuxer, (capture, at) => props.onpresented?.(capture, at));
+      this.liveVideo = new LiveVideo(this.jmuxer, onPresented);
       this.waiting = false;
       this.onWaiting = () => { if (!this.video.seeking) this.waiting = true; };
       this.onPlaying = () => { this.waiting = false; };
@@ -85,7 +93,7 @@ class Scrcpy {
       this.playbackTimer = setInterval(() => {
         const now = performance.now();
         if (now - this.lastSeek < 250) return;
-        if (catchUpLiveVideo(this.video, this.waiting)) {
+        if (catchUpLiveVideo(this.video, this.waiting, this.stats)) {
           this.lastSeek = now;
           this.waiting = false;
         }
@@ -109,7 +117,9 @@ class Scrcpy {
           this.excuteMode == 'Scrcpy'
         ) {
           // console.log('feed!', this.excuteMode);
-          (this.canvasVideo || this.liveVideo)?.feed(videoPacket(event.data));
+          const packet = videoPacket(event.data);
+          this.stats?.receive(event.data.byteLength, packet.captureTime, this.canvasVideo?.decoder.queueSize);
+          (this.canvasVideo || this.liveVideo)?.feed(packet);
         } else {
           onmessage && onmessage(event);
         }
@@ -151,6 +161,8 @@ class Scrcpy {
   }
 
   destroyPlayer() {
+    this.stats?.destroy();
+    this.stats = null;
     this.canvasVideo?.destroy();
     this.canvasVideo = null;
     clearInterval(this.playbackTimer);

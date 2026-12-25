@@ -35,6 +35,7 @@ export default class H264Decoder {
     private error: (error: Error) => void,
     private clock: () => number = () => performance.now(),
   ) {}
+  get queueSize() { return this.decoder?.decodeQueueSize ?? 0 }
   push(data: Uint8Array, metadata: H264Metadata) {
     if (this.destroyed) return
     try {

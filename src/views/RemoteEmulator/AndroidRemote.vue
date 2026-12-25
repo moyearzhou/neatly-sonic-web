@@ -596,7 +596,7 @@ const openSocket = async () => {
       onpresented: (capture, at) => {
         if (!presented) { presented = true; trace.log('first_render'); }
         auditFrameAt = Date.now();
-        presentLatency(capture, at);
+        return presentLatency(capture, at);
       },
       onframe: () => {
         if (!imageReady) trace.log('first_binary_received');

@@ -44,7 +44,10 @@ export function createRemoteLatency({ send, changed, now = () => performance.tim
       if ((!upperBound && low < 0) || high < 0 || high > 60000) { clear(); return; }
       // Shell clock probes are broader than native probes. Publish their causal
       // upper bound explicitly instead of pretending the midpoint is precise.
-      lastCapture = captureTime; presentedAt = at; changed(upperBound ? Math.ceil(high) : Math.round((low + high) / 2));
+      lastCapture = captureTime; presentedAt = at;
+      const latency = upperBound ? Math.ceil(high) : Math.round((low + high) / 2);
+      changed(latency);
+      return latency;
     },
     reset() { pending = undefined; samples = []; offset = undefined; lastCapture = presentedAt = 0; clear(); },
   };

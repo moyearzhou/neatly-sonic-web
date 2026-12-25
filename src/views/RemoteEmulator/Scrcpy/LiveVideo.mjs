@@ -27,11 +27,12 @@ export class LiveVideo {
   frame(mediaTime, at) { this.presentation.frame(mediaTime, at); }
 }
 
-export function catchUpLiveVideo(video, waiting = false) {
+export function catchUpLiveVideo(video, waiting = false, stats) {
   if (!video?.buffered?.length || video.seeking) return;
   const end = video.buffered.end(video.buffered.length - 1);
   const start = video.buffered.start(video.buffered.length - 1);
   const ahead = end - video.currentTime;
+  stats?.buffered(ahead);
   // Check frequently: JMuxer's one-second correction allows visible buildup.
   // When playback underruns, seek inside the newly appended range so that even
   // a single fresh frame can be displayed without browser rebuffer hysteresis.
